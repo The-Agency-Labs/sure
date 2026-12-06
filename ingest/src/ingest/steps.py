@@ -33,6 +33,9 @@ Step actions:
             [empty]                     optional: a message meaning "nothing to
                                         download"; if it appears instead of a
                                         file, the step is skipped, not failed
+  table     {locator, save_as}          save the rows of a <table> shown on the
+                                        page (each row's cell texts) as JSON, for
+                                        portals with no download
   balance   {locator, save_as}          save the text of a balance shown on the
                                         page (for portals with no export); the
                                         loader turns it into a balance update
@@ -79,7 +82,7 @@ def account_ref(label: str) -> str:
     return "-".join(words + ([digits[-4:]] if digits else []))
 
 
-ACTIONS = {"scroll", "goto", "fill", "click", "wait", "dismiss", "expect", "mfa", "download", "balance", "select"}
+ACTIONS = {"scroll", "goto", "fill", "click", "wait", "dismiss", "expect", "mfa", "download", "balance", "table", "select"}
 LOCATOR_KINDS = ("role", "label", "text", "placeholder", "testid", "css")
 
 
@@ -203,6 +206,7 @@ class Step:
             "mfa": ["detect", "input", "submit"],
             "download": ["locator", "save_as"],
             "balance": ["locator", "save_as"],
+            "table": ["locator", "save_as"],
             "select": ["locator"],
         }[self.action]
         for key in need:

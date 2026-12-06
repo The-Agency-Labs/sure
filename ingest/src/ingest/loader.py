@@ -30,6 +30,7 @@ PARSERS = {
     "mapped_csv": "ingest.parsers.mapped_csv",
     "sunlife_pdf": "ingest.parsers.sunlife",
     "captured_balance": "ingest.parsers.captured_balance",
+    "sunlife_web": "ingest.parsers.sunlife_web",
 }
 
 

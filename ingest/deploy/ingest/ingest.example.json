@@ -41,7 +41,7 @@
   },
   "formats": {
     "simplii": {"parser": "simplii"},
-    "sunlife": {"parser": {"json": "captured_balance", "pdf": "sunlife_pdf"}},
+    "sunlife": {"parser": {"json": "sunlife_web", "pdf": "sunlife_pdf"}},
     "amex": {
       "parser": "mapped_csv",
       "_unverified": "Amex Canada CSV: column names are a guess (one Amount column, charges positive). Fix from a real export.",

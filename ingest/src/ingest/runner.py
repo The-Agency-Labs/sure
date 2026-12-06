@@ -337,6 +337,17 @@ class Runner:
                 raise UnexpectedPage(f"the balance element holds no number ({len(text)} chars)")
             body = json.dumps({"kind": "balance", "date": dt.date.today().isoformat(), "text": text}, ensure_ascii=False)
             result.downloads.append(self._save_bytes(body.encode(), step.save_as, "json"))
+        elif a == "table":
+            table = step.locator.resolve(page).first
+            table.wait_for(state="visible", timeout=t)
+            # Element queries, not a script in the page (some sites disable eval).
+            rows = [[c.inner_text(timeout=t) for c in r.locator("th, td").all()] for r in table.locator("tr").all()]
+            rows = [[" ".join(c.split()) if "\n" not in c else "\n".join(" ".join(l.split()) for l in c.splitlines() if l.strip()) for c in r] for r in rows]
+            if len(rows) < 1:
+                raise UnexpectedPage("the table has no rows")
+            body = json.dumps({"kind": "table", "date": dt.date.today().isoformat(), "rows": rows}, ensure_ascii=False)
+            log.info("table: %d rows", len(rows))
+            result.downloads.append(self._save_bytes(body.encode(), step.save_as, "json"))
         else:  # pragma: no cover - Step.parse rejects unknown actions
             raise ValueError(a)
 

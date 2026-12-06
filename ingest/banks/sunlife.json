@@ -1,30 +1,150 @@
 {
-  "placeholder": true,
+  "_notes": [
+    "Recorded 2026-12-06 with `ingest record`. Sun Life has no statement download: the Transactions > Details",
+    "table (last 12 months) is saved with a `table` step and parsed by sunlife_web. Runs every two weeks.",
+    "Sign-in starts on www.sunlife.ca; the member site is www.sunnet.sunlife.com. The allowlist starts narrow:",
+    "the first VM runs show which POSTs sign-in needs. Fund switches, contribution changes and withdrawals are blocked.",
+    "Code: 'Get verification code' sends a text to the phone on file; it goes through the one-time code page.",
+    "Balance step not recorded yet: add it once we know where the plan total is shown."
+  ],
   "institution": "sunlife",
   "currency": "CAD",
   "allowlist": {
-    "navigation": ["^https://www\\.sunlife\\.ca/", "^https://mysunlife\\.ca/", "^https://my\\.sunlife\\.ca/"],
-    "hosts": ["sunlife.ca", "mysunlife.ca"],
-    "post": ["^https://www\\.sunlife\\.ca/.*/(signin|login)"]
+    "navigation": [
+      "^https://www\\.sunlife\\.ca/",
+      "^https://www\\.sunnet\\.sunlife\\.com/"
+    ],
+    "hosts": [
+      "www.sunlife.ca",
+      "www.sunnet.sunlife.com"
+    ],
+    "post": [],
+    "block": [
+      "(?i)(fund-?switch|rebalanc|investment-?(change|instruction)|contribution-?change|withdraw|transfer|beneficiar)"
+    ]
   },
   "login": [
-    {"action": "goto", "intent": "open the sign-in page", "url": "https://www.sunlife.ca/en/sign-in/"},
-    {"action": "dismiss", "intent": "accept the cookie banner if shown", "locator": {"role": "button", "name": "Accept"}},
-    {"action": "fill", "intent": "enter the access ID", "locator": {"label": "Access ID"}, "secret": "sunlife/username"},
-    {"action": "fill", "intent": "enter the password", "locator": {"label": "Password"}, "secret": "sunlife/password"},
-    {"action": "click", "intent": "submit the sign-in form", "locator": {"role": "button", "name": "Sign in"}},
+    {
+      "action": "goto",
+      "intent": "open the sign-in page",
+      "url": "https://www.sunlife.ca/en/sign-in/"
+    },
+    {
+      "action": "click",
+      "intent": "open the sign-in form",
+      "locator": {
+        "role": "link",
+        "name": "Sign in",
+        "exact": true
+      }
+    },
+    {
+      "action": "dismiss",
+      "intent": "close the notice if shown",
+      "locator": {
+        "role": "button",
+        "name": "Close",
+        "exact": true
+      }
+    },
+    {
+      "action": "fill",
+      "intent": "enter the access ID",
+      "locator": {
+        "role": "textbox",
+        "name": "Email / Access ID"
+      },
+      "secret": "sunlife/username"
+    },
+    {
+      "action": "fill",
+      "intent": "enter the password",
+      "locator": {
+        "role": "textbox",
+        "name": "Password"
+      },
+      "secret": "sunlife/password"
+    },
+    {
+      "action": "click",
+      "intent": "submit the sign-in form",
+      "locator": {
+        "role": "button",
+        "name": "Sign in",
+        "exact": true
+      }
+    },
     {
       "action": "mfa",
-      "intent": "answer a one-time verification code if asked",
-      "detect": {"role": "heading", "name": "Verify your identity"},
-      "input": {"label": "Verification code"},
-      "submit": {"role": "button", "name": "Continue"}
+      "intent": "answer the text-message code if asked",
+      "detect": {
+        "role": "heading",
+        "name": "Verification code required"
+      },
+      "request": {
+        "role": "button",
+        "name": "Get verification code"
+      },
+      "input": {
+        "role": "textbox",
+        "name": "Verification code"
+      },
+      "submit": {
+        "role": "button",
+        "name": "Submit",
+        "exact": true
+      },
+      "timeout_ms": 10000
     },
-    {"action": "expect", "intent": "land on the account overview", "locator": {"role": "heading", "name": "My accounts"}}
+    {
+      "action": "expect",
+      "intent": "land on the member site",
+      "locator": {
+        "role": "link",
+        "name": "Defined Contribution Pension"
+      }
+    }
   ],
   "steps": [
-    {"action": "dismiss", "intent": "close any promo pop-up", "locator": {"role": "button", "name": "Close"}},
-    {"action": "click", "intent": "open the pension plan", "locator": {"role": "link", "name": "Defined Contribution Pension Plan"}},
-    {"action": "balance", "intent": "read the plan's total balance", "locator": {"testid": "total-balance"}, "save_as": "pension__{today}.{ext}"}
+    {
+      "action": "dismiss",
+      "intent": "close the ad pop-up without answering it",
+      "locator": {
+        "text": "Not now",
+        "exact": true
+      }
+    },
+    {
+      "action": "click",
+      "intent": "open the pension plan",
+      "locator": {
+        "role": "link",
+        "name": "Defined Contribution Pension"
+      }
+    },
+    {
+      "action": "click",
+      "intent": "open the Transactions tab",
+      "locator": {
+        "role": "tab",
+        "name": "Transactions"
+      }
+    },
+    {
+      "action": "click",
+      "intent": "show the transaction history",
+      "locator": {
+        "role": "checkbox",
+        "name": "View transaction history"
+      }
+    },
+    {
+      "action": "table",
+      "intent": "save the transaction history (last 12 months)",
+      "locator": {
+        "css": "table:has(th:has-text(\"Activity\"))"
+      },
+      "save_as": "pension__{today}.{ext}"
+    }
   ]
 }

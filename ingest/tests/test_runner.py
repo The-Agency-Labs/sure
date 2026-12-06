@@ -467,3 +467,27 @@ def test_chrome_command_matches_the_sign_in_window(tmp_path):
     for flag in cmd[2:-2]:  # after binary + profile, before the debug port + URL
         assert flag.split("=")[0] in attend, flag
     assert not any(f.startswith(("--enable-automation", "--disable-extensions", "--remote-debugging-pipe")) for f in cmd)
+
+
+def test_table_step_saves_rows_without_page_eval(tmp_path):
+    from playwright.sync_api import sync_playwright
+
+    from ingest.steps import Step
+
+    runner, _ = make_runner(tmp_path, fakebank.script_dict("http://127.0.0.1:1"))
+    step = Step.parse({"action": "table", "intent": "save the table", "locator": {"css": "table"}, "save_as": "pension__{today}.{ext}"})
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.set_content(
+            "<table><tr><th>Date</th><th>Activity/Description</th></tr>"
+            "<tr><td>03 Mar 2025</td><td><b>Contribution (Member)</b><br>Fund A<br>1 units at $2.00</td></tr></table>"
+            '<script>window.eval = () => { throw new Error("eval is disabled") }</script>'
+        )
+        from ingest.runner import RunResult
+        result = RunResult(institution="fakebank", ok=False)
+        runner._run_step(page, step, result)
+        browser.close()
+    data = json.loads(result.downloads[0].read_text())
+    assert data["kind"] == "table"
+    assert data["rows"][1] == ["03 Mar 2025", "Contribution (Member)\nFund A\n1 units at $2.00"]
