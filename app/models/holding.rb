@@ -65,6 +65,16 @@ class Holding < ApplicationRecord
     @trend ||= calculate_trend
   end
 
+  # The gain measured against market value instead of the price paid, where a
+  # buy records one (Trade#market_price): for plan shares bought at a discount,
+  # the gain over their tax cost. Nil unless a buy records a market price, or
+  # when the replay can't be trusted (see #calculate_market_cost_trend).
+  def market_cost_trend
+    return @market_cost_trend if defined?(@market_cost_trend)
+
+    @market_cost_trend = calculate_market_cost_trend
+  end
+
   # Day change based on previous holding snapshot (same account/security/currency)
   # Returns a Trend struct similar to other trend usages or nil if no prior snapshot.
   def day_change
@@ -263,6 +273,49 @@ class Holding < ApplicationRecord
       Money.new(amount, currency).exchange_to(account.currency, date: date).amount
     rescue Money::ConversionError
       amount
+    end
+
+    # Replays this security's trades up to the holding's date through the same
+    # tracker the calculators use, with each buy at its market price when it has
+    # one and at the price paid when not; splits apply at the open of their
+    # ex-date, as in Holding::ForwardCalculator. Nil, like #calculate_avg_cost,
+    # when units moved in from elsewhere (their cost is unknown), when a trade is
+    # in another currency (it would need that day's rate), or when the replayed
+    # quantity doesn't match this holding's.
+    def calculate_market_cost_trend
+      return nil unless amount_money
+
+      trades = account.trades.joins(:entry).includes(:entry)
+        .where(security_id: security_id).where("entries.date <= ?", date)
+        .order("entries.date ASC, entries.created_at ASC").to_a
+      return nil unless trades.any? { |t| t.buy? && t.market_price }
+      return nil if trades.any? { |t| t.internal_movement? || t.currency != currency }
+
+      splits = security.splits.where(ex_date: ..date).order(:ex_date).to_a
+      tracker = Holding::CostBasisTracker.new
+      held = BigDecimal("0")
+      trades.each do |trade|
+        while splits.any? && splits.first.ex_date <= trade.entry.date
+          ratio = splits.shift.ratio
+          tracker.split(ratio)
+          held = Security::Split.scale(held, ratio)
+        end
+        tracker.apply(trade.buy? ? (trade.market_price || trade.price) : nil, trade.qty)
+        held += trade.qty
+      end
+      splits.each do |split|
+        tracker.split(split.ratio)
+        held = Security::Split.scale(held, split.ratio)
+      end
+
+      return nil unless (held - qty).abs < BigDecimal("0.000001")
+
+      average = tracker.average_cost
+      return nil if average.nil?
+
+      # Rounded to the scale amounts are stored at: the average is a division,
+      # and multiplying it back leaves a remainder in the 30th decimal.
+      Trend.new(current: amount_money, previous: Money.new((average * qty).round(4), currency))
     end
 
     def calculate_trend

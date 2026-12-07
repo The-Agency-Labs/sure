@@ -1675,6 +1675,7 @@ RSpec.configure do |config|
               notes: { type: :string, nullable: true },
               qty: { type: :string },
               price: { type: :string },
+              market_price: { type: :string, nullable: true, description: 'Market value per share on the trade date when it differs from the price paid (e.g. a discounted employee share purchase)' },
               investment_activity_label: { type: :string, nullable: true },
               account: { '$ref' => '#/components/schemas/Account' },
               security: {

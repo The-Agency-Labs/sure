@@ -54,6 +54,23 @@ class Trade < ApplicationRecord
   end
 
   validate :exchange_rate_must_be_valid
+  validate :market_price_must_be_valid
+
+  # The security's market value per share on the trade date, when the price paid
+  # differs from it: an employee share purchase plan buys at a discount, and the
+  # discount is taxed as income, so the market value is the tax cost. Stored in
+  # `extra`; Holding#market_cost_trend measures gains against it. Nil when unset.
+  def market_price
+    raw = extra.is_a?(Hash) ? extra["market_price"] : nil
+    return nil if raw.blank?
+
+    value = BigDecimal(raw.to_s, exception: false)
+    value if value&.positive?
+  end
+
+  def market_price=(value)
+    self.extra = (extra || {}).merge("market_price" => value.presence&.to_s).compact
+  end
 
   # Trade types for categorization
   def buy?
@@ -171,6 +188,14 @@ class Trade < ApplicationRecord
   end
 
   private
+
+    def market_price_must_be_valid
+      raw = extra.is_a?(Hash) ? extra["market_price"] : nil
+      return if raw.nil?
+
+      value = BigDecimal(raw.to_s, exception: false)
+      errors.add(:market_price, :invalid) unless value&.positive?
+    end
 
     def exchange_rate_must_be_valid
       if extra&.dig("exchange_rate_invalid")

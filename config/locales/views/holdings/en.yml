@@ -89,6 +89,7 @@ en:
       ticker_label: Ticker
       trade_history_entry: "%{qty} shares of %{security} at %{price}"
       total_return_label: Total Return
+      market_cost_return_label: Gain over tax cost
       unknown: Unknown
       cost_basis_locked_label: Cost basis is locked
       cost_basis_locked_description: Your manually set cost basis won't be changed by syncs.

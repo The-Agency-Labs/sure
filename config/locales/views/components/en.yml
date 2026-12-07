@@ -95,6 +95,11 @@ en:
           remaining_principal_balance: Remaining principal balance
           total_account_value: Total account value
           total_gains: Total gains
+        total_return:
+          title: Total return
+          basis: All time, against what you paid
+          market_cost_title: Gain over tax cost
+          market_cost_basis: Against market value on each purchase date (excludes the purchase discount, which is taxed as income)
         views:
           cash: Cash
           gains: Gains / ROI

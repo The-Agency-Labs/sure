@@ -148,6 +148,14 @@
               <dd class="text-secondary"><%= t(".unknown") %></dd>
             <% end %>
           </div>
+          <% if @holding.market_cost_trend %>
+            <div id="<%= dom_id(@holding, :market_cost_return) %>" class="flex items-center justify-between text-sm">
+              <dt class="text-secondary"><%= t(".market_cost_return_label") %></dt>
+              <dd style="color: <%= @holding.market_cost_trend.color %>;">
+                <%= render("shared/trend_change", trend: @holding.market_cost_trend) %>
+              </dd>
+            </div>
+          <% end %>
         </dl>
       </div>
     <% end %>

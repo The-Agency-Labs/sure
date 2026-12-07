@@ -106,6 +106,14 @@ class UI::Account::Chart < ApplicationComponent
     end
   end
 
+  # All-time return on what the account holds now (investment accounts only);
+  # shown beside the chart because its change line counts money paid in.
+  def total_return
+    return @total_return if defined?(@total_return)
+
+    @total_return = account.supports_trades? && !loan_chart? ? Account::TotalReturn.new(account) : nil
+  end
+
   def holdings_value_money
     account.balance_money - account.cash_balance_money
   end

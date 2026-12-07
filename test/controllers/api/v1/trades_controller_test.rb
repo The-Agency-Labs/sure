@@ -677,6 +677,60 @@ class Api::V1::TradesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Sweep Out", body["investment_activity_label"]
   end
 
+  test "create and update store a buy's market price" do
+    security = Security.create!(ticker: "ESPPMP", name: "Plan Security", country_code: "US")
+    post "/api/v1/trades",
+      params: { trade: {
+        account_id: @investment_account.id, type: "buy", date: Date.current,
+        qty: 10, price: 34, currency: "USD", security_id: security.id, market_price: 40
+      } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :created
+    body = JSON.parse(response.body)
+    assert_equal 40, body["market_price"].to_d
+    assert_equal 34, Trade.find(body["id"]).price
+    assert_equal 40, Trade.find(body["id"]).market_price
+
+    patch api_v1_trade_url(body["id"]), params: { trade: { market_price: "41.5" } }, headers: api_headers(read_write_api_key)
+    assert_response :success
+    assert_equal BigDecimal("41.5"), Trade.find(body["id"]).market_price
+
+    patch api_v1_trade_url(body["id"]), params: { trade: { market_price: "" } }, headers: api_headers(read_write_api_key)
+    assert_response :success
+    assert_nil Trade.find(body["id"]).market_price
+    assert_nil JSON.parse(response.body)["market_price"]
+  end
+
+  test "rejects a market price that isn't a positive number" do
+    security = Security.create!(ticker: "ESPPBAD", name: "Plan Security", country_code: "US")
+    assert_no_difference "Trade.count" do
+      post "/api/v1/trades",
+        params: { trade: {
+          account_id: @investment_account.id, type: "buy", date: Date.current,
+          qty: 1, price: 10, currency: "USD", security_id: security.id, market_price: "-3"
+        } },
+        headers: api_headers(read_write_api_key)
+    end
+    assert_response :unprocessable_entity
+
+    trade = @investment_account.trades.first
+    patch api_v1_trade_url(trade.id), params: { trade: { market_price: "abc" } }, headers: api_headers(read_write_api_key)
+    assert_response :unprocessable_entity
+    assert_nil trade.reload.market_price
+  end
+
+  test "rejects a market price on a cash trade" do
+    post "/api/v1/trades",
+      params: { trade: {
+        account_id: @investment_account.id, type: "dividend", date: Date.current,
+        amount: 5, currency: "USD", ticker: "AAPL|XNAS", market_price: 40
+      } },
+      headers: api_headers(read_write_api_key)
+
+    assert_response :unprocessable_entity
+  end
+
   test "rejects unsupported cash trade types on update" do
     trade = @investment_account.trades.first
 
