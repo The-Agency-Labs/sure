@@ -7,6 +7,8 @@
 #   - backup-offsite removed (host-side ZFS snapshots cover history);
 #   - no OpenAI/hosted-LLM settings and no hard-coded public DNS servers;
 #   - sure_net is an external network so the ingest loader can join it.
+#   - SURE_IMAGE in .env can point at our own build (e.g. sure-local, built from the
+#     fork's vm/sure-dcpp branch: upstream release + the Canadian DCPP subtype).
 # The backup service keeps upstream's user "0"; web/worker keep the image's UID 1000.
 
 x-db-env: &db_env
@@ -32,7 +34,7 @@ x-rails-env: &rails_env
 
 services:
   web:
-    image: ghcr.io/we-promise/sure:${SURE_IMAGE_TAG:-stable}
+    image: ${SURE_IMAGE:-ghcr.io/we-promise/sure}:${SURE_IMAGE_TAG:-stable}
     volumes:
       - ./data/storage:/rails/storage
     ports:
@@ -49,7 +51,7 @@ services:
       - sure_net
 
   worker:
-    image: ghcr.io/we-promise/sure:${SURE_IMAGE_TAG:-stable}
+    image: ${SURE_IMAGE:-ghcr.io/we-promise/sure}:${SURE_IMAGE_TAG:-stable}
     command: bundle exec sidekiq
     volumes:
       - ./data/storage:/rails/storage
@@ -84,7 +86,7 @@ services:
     # docker compose run --rm backup create            (right now)
     profiles:
       - backup
-    image: ghcr.io/we-promise/sure:${SURE_IMAGE_TAG:-stable}
+    image: ${SURE_IMAGE:-ghcr.io/we-promise/sure}:${SURE_IMAGE_TAG:-stable}
     user: "0"
     entrypoint: ["bin/sure-backup"]
     restart: unless-stopped
