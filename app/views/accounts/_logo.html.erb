@@ -11,6 +11,15 @@
   <%= image_tag account.logo_url,
         class: "shrink-0 rounded-full #{size_classes[size]}",
         loading: "lazy" %>
+<% elsif (flag = currency_flag(account.currency)) %>
+  <%= render DS::FilledIcon.new(
+        variant: :text,
+        hex_color: color || account.accountable&.color,
+        text: flag,
+        text_length: flag.length,
+        size: size,
+        rounded: true
+      ) %>
 <% else %>
   <%= render DS::FilledIcon.new(
         variant: :text,

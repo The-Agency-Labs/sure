@@ -1,4 +1,21 @@
 module AccountsHelper
+  # Offset from an ASCII capital to its Unicode regional indicator symbol; a
+  # pair of regional indicators renders as that country's flag.
+  REGIONAL_INDICATOR_OFFSET = 0x1F1E6 - "A".ord
+
+  # The flag of the country a currency belongs to, as an emoji, or nil.
+  # ISO 4217 codes begin with the issuer's ISO 3166 country code (CAD -> CA,
+  # JPY -> JP, EUR -> EU, which has a flag). X-codes (gold, SDR, regional
+  # francs) have no single country, and crypto has no ISO numeric code.
+  def currency_flag(currency_code)
+    currency = Money::Currency.new(currency_code)
+    return if currency.iso_numeric.blank? || currency.iso_code.start_with?("X")
+
+    currency.iso_code.first(2).chars.map { |char| (char.ord + REGIONAL_INDICATOR_OFFSET).chr(Encoding::UTF_8) }.join
+  rescue ArgumentError # unknown or missing currency
+    nil
+  end
+
   def summary_card(title:, &block)
     content = capture(&block)
     render "accounts/summary_card", title: title, content: content
