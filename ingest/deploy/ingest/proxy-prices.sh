@@ -15,7 +15,7 @@ mkdir -p "$STATE_DIR/prices"
 line=$(cd "$STACK_DIR" && docker compose exec -T web bin/rails runner /dev/stdin "$SYM" "$MIC" "$FROM" < "$here/proxy_prices.rb" 2>&1 | grep -E '^PRICES_(JSON|ERROR)' | tail -1)
 case $line in
   PRICES_JSON*) tmp=$(mktemp "$out.XXXXXX"); printf '%s\n' "${line#PRICES_JSON }" > "$tmp"; chmod 0644 "$tmp"; mv "$tmp" "$out"
-                python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=d["closes"]; print(f"{d[\"ticker\"]}: {len(c)} closes, {min(c)} to {max(c)}, {d[\"currency\"]}")' "$out" ;;
+                python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=d["closes"]; print("%s: %d closes, %s to %s, %s" % (d["ticker"], len(c), min(c), max(c), d["currency"]))' "$out" ;;
   PRICES_ERROR*) echo "${line#PRICES_ERROR }" >&2; exit 1 ;;
   *) echo "no answer from Sure (is the web container up?)" >&2; exit 1 ;;
 esac
