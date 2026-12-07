@@ -536,6 +536,36 @@ class Security::Price::ImporterTest < ActiveSupport::TestCase
     end
   end
 
+  test "a fetch for provisional prices isn't repeated within the recent-fetch window" do
+    Rails.stubs(:cache).returns(ActiveSupport::Cache::MemoryStore.new)
+    Security::Price.delete_all
+    monday = Date.new(2026, 12, 7)
+
+    travel_to monday do
+      friday = monday - 3.days
+      (friday..monday).each do |date|
+        weekend = date.saturday? || date.sunday?
+        Security::Price.create!(security: @security, date: date, price: 100, currency: "USD", provisional: weekend)
+      end
+      response = provider_success_response([
+        OpenStruct.new(security: @security, date: friday, price: 100, currency: "USD"),
+        OpenStruct.new(security: @security, date: monday, price: 101, currency: "USD")
+      ])
+      import = ->(**opts) {
+        Security::Price::Importer.new(security: @security, security_provider: @provider, start_date: friday, end_date: monday, **opts).import_provider_prices
+      }
+
+      @provider.expects(:fetch_security_prices).twice.returns(response)
+      import.call                         # weekend still provisional: fetches
+      import.call                         # within the window: skips
+      import.call(clear_cache: true)      # a forced refresh always fetches
+
+      travel Security::Price::Importer::RECENT_FETCH_WINDOW + 1.minute
+      @provider.expects(:fetch_security_prices).once.returns(response)
+      import.call                         # window over: fetches again
+    end
+  end
+
   test "skips fetch when all prices are non-provisional" do
     Security::Price.delete_all
 

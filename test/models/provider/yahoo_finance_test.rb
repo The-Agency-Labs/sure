@@ -812,6 +812,26 @@ class Provider::YahooFinanceTest < ActiveSupport::TestCase
     assert second_elapsed >= (min_interval - 0.05), "Second request should wait at least #{min_interval - 0.05}s"
   end
 
+  test "throttle_request spaces requests across provider instances" do
+    other = Provider::YahooFinance.new
+    @provider.send(:throttle_request)
+
+    start_time = Time.current
+    other.send(:throttle_request)
+    elapsed = Time.current - start_time
+
+    min_interval = @provider.send(:min_request_interval)
+    assert elapsed >= (min_interval - 0.1), "A second instance should wait for the shared slot (waited #{elapsed.round(2)}s)"
+  end
+
+  test "throttle_request goes ahead when the shared cache fails" do
+    @cache.stubs(:write).raises(Redis::BaseError, "down")
+
+    start_time = Time.current
+    @provider.send(:throttle_request)
+    assert Time.current - start_time < 0.1
+  end
+
   # ================================
   #    Configuration Tests
   # ================================
@@ -825,7 +845,7 @@ class Provider::YahooFinanceTest < ActiveSupport::TestCase
   end
 
   test "min_request_interval returns default value" do
-    assert_equal 0.5, @provider.send(:min_request_interval)
+    assert_equal 1.5, @provider.send(:min_request_interval)
   end
 
   test "client retries on 5xx statuses in addition to 429" do

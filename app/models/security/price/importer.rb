@@ -3,6 +3,11 @@ class Security::Price::Importer
   MissingStartPriceError    = Class.new(StandardError)
 
   PROVISIONAL_LOOKBACK_DAYS = 7
+  # Provisional prices (weekend and holiday gap-fills, which the provider never
+  # supplies) stay refetchable for PROVISIONAL_LOOKBACK_DAYS, so every sync would
+  # fetch the security again. Syncs come in bursts, so once one has asked the
+  # provider, the rest skip that refetch for this long. clear_cache always fetches.
+  RECENT_FETCH_WINDOW = 10.minutes
 
   attr_reader :provider_error
 
@@ -172,8 +177,27 @@ class Security::Price::Importer
       end
     end
 
+    def recent_fetch_key
+      "security_price_importer:fetched:#{security.id}"
+    end
+
+    def recently_fetched?
+      Rails.cache.exist?(recent_fetch_key)
+    rescue StandardError
+      false
+    end
+
+    # Recorded whether or not the fetch succeeds: a refused fetch shouldn't be
+    # repeated by every other sync in the same burst either.
+    def record_fetch
+      Rails.cache.write(recent_fetch_key, true, expires_in: RECENT_FETCH_WINDOW)
+    rescue StandardError
+      nil
+    end
+
     def provider_prices
       @provider_prices ||= begin
+        record_fetch
         response = security_provider.fetch_security_prices(
           symbol: security.ticker,
           exchange_operating_mic: security.exchange_operating_mic,
@@ -225,7 +249,7 @@ class Security::Price::Importer
     end
 
     def all_prices_exist?
-      return false if has_refetchable_provisional_prices?
+      return false if has_refetchable_provisional_prices? && !recently_fetched?
 
       # Count only prices in the clamped range so pre-listing / pre-IPO gaps
       # don't perpetually trip the "expected_count mismatch" re-sync. Query

@@ -38,8 +38,12 @@ class Provider::YahooFinance < Provider
     (MAX_LOOKBACK_WINDOW / 1.day).to_i
   end
 
-  # Minimum delay between requests to avoid rate limiting (in seconds)
-  MIN_REQUEST_INTERVAL = 0.5
+  # Minimum delay between requests to avoid rate limiting (in seconds). It holds
+  # across every instance, thread and process (see #throttle_request).
+  MIN_REQUEST_INTERVAL = 1.5
+  # Longest a request waits for its turn before going ahead anyway.
+  MAX_THROTTLE_WAIT = 60.seconds
+  REQUEST_SLOT_KEY = "yahoo_finance:request_slot"
 
   # Pool of modern browser user-agents to rotate through
   # Based on https://github.com/ranaroussi/yfinance/pull/2277
@@ -966,12 +970,31 @@ class Provider::YahooFinance < Provider
       ENV.fetch("YAHOO_FINANCE_MIN_REQUEST_INTERVAL", MIN_REQUEST_INTERVAL).to_f
     end
 
+    # The registry builds a new provider for each lookup and syncs run in
+    # parallel, so spacing kept on the instance alone never applies. A request
+    # waits until it can claim the shared slot, which lapses after
+    # min_request_interval (Redis SET NX PX in production). Per-instance spacing
+    # still applies if the cache is unavailable.
     def throttle_request
       @last_request_time ||= Time.at(0)
       elapsed = Time.current - @last_request_time
       sleep_time = min_request_interval - elapsed
       sleep(sleep_time) if sleep_time > 0
+
+      deadline = Time.current + MAX_THROTTLE_WAIT
+      sleep(slot_poll_interval) until claim_request_slot || Time.current >= deadline
+
       @last_request_time = Time.current
+    end
+
+    def claim_request_slot
+      Rails.cache.write(REQUEST_SLOT_KEY, true, unless_exist: true, expires_in: min_request_interval.seconds)
+    rescue StandardError
+      true
+    end
+
+    def slot_poll_interval
+      [ min_request_interval / 5, 0.05 ].max
     end
 
     # ================================
