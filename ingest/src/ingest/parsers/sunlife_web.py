@@ -11,7 +11,9 @@ Two kinds of JSON file, both named ``<account_ref>__...json``:
   "<units> units at $<price>". The amount is the amount column when present,
   else units x price, signed by the activity: money in (contributions,
   transfers in, dividends) positive; money out (fees, withdrawals, transfers
-  out) negative. An activity it can't sign sends the file to review.
+  out) negative. An activity it can't sign sends the file to review. A
+  back-dated entry has an extra first line, "Adjustment eff.<date>": the
+  activity is the line after it, and the note goes in the description.
 """
 
 from __future__ import annotations
@@ -28,6 +30,9 @@ from . import captured_balance
 
 UNITS = re.compile(r"([\d,]+(?:\.\d+)?)\s+units?\s+at\s+\$?\s?([\d,]+(?:\.\d+)?)", re.IGNORECASE)
 MONEY_IN = re.compile(r"contribution|transfer in|dividend|interest|deposit|rollover in", re.IGNORECASE)
+# A back-dated entry: "Adjustment eff.13 Mar 26" above the usual activity line.
+# The activity below it says which way the money went; the note is kept.
+ADJUSTMENT = re.compile(r"^adjustment\s+eff\.?\s*(.+)$", re.IGNORECASE)
 MONEY_OUT = re.compile(r"fee|withdrawal|redemption|transfer out|payment|rollover out|tax", re.IGNORECASE)
 
 
@@ -61,6 +66,11 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
         lines = [l.strip() for l in r[i_activity].splitlines() if l.strip()]
         if not lines:
             raise ParseError(f"row {n}: empty activity")
+        note = ""
+        adj = ADJUSTMENT.match(lines[0])
+        if adj and len(lines) > 1:
+            note = f" (adjustment eff. {adj.group(1).strip()})"
+            lines = lines[1:]
         activity = lines[0]
         fund = next((l for l in lines[1:] if not UNITS.search(l)), "")
         if MONEY_IN.search(activity):
@@ -76,7 +86,7 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
                 raise ParseError(f"row {n}: no amount and no 'units at price'")
             units, price = (Decimal(x.replace(",", "")) for x in m.groups())
             amount = (units * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        out.append((day, sign * abs(amount), f"{activity} - {fund}" if fund else activity))
+        out.append((day, sign * abs(amount), (f"{activity} - {fund}" if fund else activity) + note))
     records = build_records(out, account_ref=account_ref, currency=currency, source="sunlife", raw_file=raw_file)
     check_dates(records)
     return Parsed(records=records)
