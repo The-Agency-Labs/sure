@@ -35,7 +35,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from .canonical import Record
 from .parsers import Holding, ParseError, Parsed, TradeLine, parse_money
 from .sure import SureClient
 
@@ -250,38 +249,21 @@ class Loader:
         return created, existing
 
     def reconcile_holdings(self, institution: str, parsed: Parsed) -> str | None:
-        """Make Sure's share count match each statement holding. The first time
-        a security is seen, the shares not explained by its trades go in once as
-        an opening position (cash in + buy at the statement's cost, dated the
-        period start). After that a mismatch is reported, never auto-fixed."""
+        """Check Sure's share count against each statement holding. History
+        comes from loading the statements in order; a mismatch (a missing
+        statement, an unparsed activity) is reported, never patched over."""
         for h in parsed.holdings:
             sec = self._security_for(institution, TradeLine("", h.account_ref, h.date, h.fund, h.units, Decimal(0), h.cost, ""))
             if sec is None:
                 continue
-            symbol = sec.get("ticker") or sec.get("manual_ticker")
+            symbol = (sec.get("ticker") or sec.get("manual_ticker")).split("|")[0].upper()
             account_id = self.account_id(institution, h.account_ref)
-            mine = [t for t in self.client.trades(account_id)
-                    if ((t.get("security") or {}).get("ticker") or "").upper() == symbol.split("|")[0].upper()
-                    and str(t.get("date")) <= h.date]
-            held = sum((Decimal(str(t.get("qty") or 0)) for t in mine), Decimal(0))
-            if abs(h.units - held) < Decimal("0.0001"):
-                continue
-            key = f"{institution}:{h.account_ref}:{symbol}:opening"
-            if key in self.trade_ledger:
-                return f"{h.fund}: the statement's share count differs from Sure's (a missed transfer or sale?)"
-            spent = sum((Decimal(str(t.get("qty") or 0)) * _money(t.get("price")) for t in mine), Decimal(0))
-            qty, cost = h.units - held, h.cost - spent
-            if qty <= 0 or cost <= 0:
-                return f"{h.fund}: can't build an opening position (Sure already has more shares or cost than the statement)"
-            price = (cost / qty).quantize(Decimal("0.0001"))
-            rec = Record(h.account_ref, h.period_start, cost.quantize(Decimal("0.01")), h.currency,
-                         f"Opening position: {h.fund} shares held before {h.period_start}", institution, key, "")
-            self.client.post_transaction(rec, account_id)
-            trade_id = self.client.post_trade(account_id, date=h.period_start, side="buy", qty=qty, price=price,
-                                              currency=rec.currency, ticker=sec.get("ticker"), manual_ticker=sec.get("manual_ticker"))
-            self.client.update_trade(trade_id, notes=f"Opening position from the statement ending {h.date} (average cost)")
-            self.trade_ledger[key] = {"id": trade_id, "qty": str(qty), "price": str(price)}
-            self._save_trades()
+            held = sum((Decimal(str(t.get("qty") or 0)) for t in self.client.trades(account_id)
+                        if ((t.get("security") or {}).get("ticker") or "").upper() == symbol and str(t.get("date")) <= h.date),
+                       Decimal(0))
+            if abs(h.units - held) >= Decimal("0.0001"):
+                return (f"{h.fund}: the statement's share count on {h.date} differs from Sure's "
+                        "(an earlier statement not loaded yet, or activity this parser skipped?)")
         return None
 
     def _save_trades(self) -> None:
