@@ -1,0 +1,33 @@
+---
+en:
+  allocations:
+    show:
+      title: Allocation
+      subtitle: How your investments split today
+      grouping_label: Group by
+      account_label: Accounts
+      all_accounts: All accounts
+      groupings:
+        sector: Sector
+        holding: Holding
+        asset_class: Asset class
+        account: Account
+      total: Total
+      value: Value
+      weight: Weight
+      empty_title: Nothing to allocate yet
+      empty_description: Add an investment account with holdings to see how it splits.
+      look_through_note: Funds with known sector weights are split across those sectors. Securities with no sector on file show as Unclassified.
+      unconverted:
+        one: 1 holding is left out because its currency has no exchange rate on file.
+        other: "%{count} holdings are left out because their currency has no exchange rate on file."
+  investment_allocation:
+    cash: Cash
+    unclassified: Unclassified
+    asset_classes:
+      alternative_investment: Alternatives
+      commodity: Commodities
+      equity: Equity
+      fixed_income: Fixed income
+      liquidity: Cash equivalents
+      real_estate: Real estate

@@ -82,6 +82,8 @@ class Security < ApplicationRecord
   # is the user's veto over every source.
   CLASSIFICATION_SOURCES = %w[provider manual ai default].freeze
 
+  has_many :sector_weights, class_name: "Security::SectorWeight", dependent: :destroy
+
   before_validation :upcase_symbols
   before_save :generate_logo_url_from_brandfetch, if: :should_generate_logo?
   before_save :reset_first_provider_price_on_if_provider_changed

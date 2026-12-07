@@ -1,0 +1,104 @@
+<% content_for :page_header do %>
+  <header class="space-y-1 mb-6">
+    <h1 class="text-xl lg:text-3xl font-medium text-primary"><%= t(".title") %></h1>
+    <p class="text-sm lg:text-base text-secondary"><%= t(".subtitle") %></p>
+  </header>
+<% end %>
+
+<div class="space-y-4">
+  <div class="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+    <div class="max-w-full overflow-x-auto no-scrollbar">
+      <%= render DS::SegmentedControl.new(aria_label: t(".grouping_label"), class: "bg-surface-inset") do |control| %>
+        <% InvestmentAllocation::GROUPINGS.each do |grouping| %>
+          <% control.with_segment t(".groupings.#{grouping}"), active: @grouping == grouping,
+               href: allocation_path(by: grouping, account_id: @account&.id) %>
+        <% end %>
+      <% end %>
+    </div>
+
+    <% if @accounts.many? %>
+      <div class="max-w-full overflow-x-auto no-scrollbar">
+        <%= render DS::SegmentedControl.new(aria_label: t(".account_label"), class: "bg-surface-inset") do |control| %>
+          <% control.with_segment t(".all_accounts"), active: @account.nil?, href: allocation_path(by: @grouping) %>
+          <% @accounts.each do |account| %>
+            <% control.with_segment account.name.strip, active: @account == account,
+                 href: allocation_path(by: @grouping, account_id: account.id) %>
+          <% end %>
+        <% end %>
+      </div>
+    <% end %>
+  </div>
+
+  <% if @slices.empty? %>
+    <%= render DS::EmptyState.new(icon: "chart-pie", title: t(".empty_title"), description: t(".empty_description")) %>
+  <% else %>
+    <% segments = @slices.each_with_index.map { |slice, i| { id: "allocation_#{i}", amount: slice.amount.to_f.round(2), color: slice.color } } %>
+    <section class="bg-container rounded-xl shadow-border-xs p-4 @container">
+      <div class="flex flex-col @2xl:flex-row gap-8 items-center">
+        <div class="w-full @2xl:w-1/3 max-w-[300px] px-4">
+          <div class="h-[300px] relative"
+            data-controller="donut-chart"
+            data-donut-chart-segments-value="<%= segments.to_json %>"
+            data-donut-chart-segment-opacity-value="0.9"
+            data-donut-chart-extended-hover-value="true"
+            data-donut-chart-hover-extension-value="3">
+            <div data-donut-chart-target="chartContainer" class="absolute inset-0 pointer-events-none"></div>
+            <div data-donut-chart-target="contentContainer" class="flex justify-center items-center h-full">
+              <div data-donut-chart-target="defaultContent" class="flex flex-col items-center">
+                <p class="text-secondary text-sm mb-2"><%= t(".total") %></p>
+                <p data-donut-chart-target="amount" class="text-3xl font-medium text-primary privacy-sensitive whitespace-nowrap">
+                  <%= format_money Money.new(@allocation.total, @allocation.currency) %>
+                </p>
+              </div>
+              <% @slices.each_with_index do |slice, i| %>
+                <div id="segment_allocation_<%= i %>" class="hidden">
+                  <div class="flex flex-col gap-2 items-center text-center">
+                    <p class="text-sm text-secondary"><%= slice.name %></p>
+                    <p data-donut-chart-target="amount" class="text-3xl font-medium text-primary privacy-sensitive whitespace-nowrap">
+                      <%= format_money Money.new(slice.amount, @allocation.currency) %>
+                    </p>
+                    <p class="text-sm text-secondary privacy-sensitive"><%= number_to_percentage(slice.weight, precision: 1) %></p>
+                  </div>
+                </div>
+              <% end %>
+            </div>
+          </div>
+        </div>
+
+        <div class="w-full @2xl:w-2/3 bg-container-inset rounded-xl p-1 space-y-1">
+          <div class="px-4 py-2 flex items-center uppercase text-xs font-medium text-secondary">
+            <p><%= t(".groupings.#{@grouping}") %><span class="text-subdued mx-1">&middot;</span><%= @slices.count %></p>
+            <div class="ml-auto flex items-center gap-6 text-right">
+              <p class="w-28"><%= t(".value") %></p>
+              <p class="w-16"><%= t(".weight") %></p>
+            </div>
+          </div>
+          <div class="py-2 shadow-border-xs rounded-lg bg-container text-sm font-medium">
+            <% @slices.each do |slice| %>
+              <div class="px-4 py-2 flex items-center gap-3">
+                <span class="h-3 w-3 rounded-full flex-shrink-0" style="background-color: <%= slice.color %>"></span>
+                <p class="flex-1 min-w-0 truncate text-primary"><%= slice.name %></p>
+                <div class="flex items-center gap-6 text-right">
+                  <p class="w-28 text-primary privacy-sensitive"><%= format_money Money.new(slice.amount, @allocation.currency) %></p>
+                  <div class="w-16">
+                    <p class="text-secondary privacy-sensitive"><%= number_to_percentage(slice.weight, precision: 1) %></p>
+                    <div class="h-1 mt-1 rounded-full bg-surface-inset overflow-hidden">
+                      <div class="h-full rounded-full" style="width: <%= slice.weight.to_f.clamp(0, 100).round(1) %>%; background-color: <%= slice.color %>"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            <% end %>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <% if @grouping == "sector" %>
+      <p class="text-xs text-secondary"><%= t(".look_through_note") %></p>
+    <% end %>
+    <% if @allocation.unconverted_count.to_i.positive? %>
+      <p class="text-xs text-warning"><%= t(".unconverted", count: @allocation.unconverted_count) %></p>
+    <% end %>
+  <% end %>
+</div>
