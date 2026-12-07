@@ -568,3 +568,22 @@ def test_hold_off_by_default_ends_the_run(tmp_path):
         runner, _ = make_runner(tmp_path, fakebank.script_dict(bank.url))
         result = runner.run()
     assert not result.ok and not (tmp_path / "hold").exists()
+
+
+def test_overlays_are_not_active_during_sign_in(tmp_path):
+    # The fake bank's MFA page is not a dialog, so use an overlay that matches
+    # its Verify button: if overlays ran during sign-in, the handler would click
+    # Verify with an empty code and the run would fail.
+    with fakebank.FakeBank(promo_delay_ms=0) as bank:
+        data = fakebank.script_dict(bank.url)
+        data["steps"] = [s for s in data["steps"] if s["action"] != "dismiss"]
+        data["overlays"] = [
+            {"intent": "close the promo", "locator": {"role": "button", "name": "No thanks"}},
+            {"intent": "would wreck sign-in", "locator": {"role": "button", "name": "Verify"}},
+        ]
+        codes = Codes()
+        runner, _ = make_runner(tmp_path, data, codes=codes)
+        result = runner.run()
+
+    assert result.ok, result.error
+    assert codes.asked == 1 and bank.hits["POST /mfa"] == 1

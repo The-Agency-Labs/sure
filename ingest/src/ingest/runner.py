@@ -220,6 +220,7 @@ class Runner:
         self._extra_pages = 0
         self._failed_at: tuple[str, int] = ("login", 0)
         self._overlay_locators: list = []
+        self._in_steps = False
         self._accounts: list[tuple[str, str]] | None = None  # (label, account_ref), for_each_account only
         self._account = 0
 
@@ -535,12 +536,15 @@ class Runner:
                 page.on("framenavigated", lambda f: log.info("%s %s%s", "page" if f == page.main_frame else "frame", urlsplit(f.url).hostname or "", url_pattern(f.url)) if f.url.startswith("http") else None)
                 page.on("response", lambda r: r.request.method == "POST" and log.info("POST %s %s%s", r.status, urlsplit(r.url).hostname or "", url_pattern(r.url)))
                 context.on("page", self._on_new_page)
-                self._watch_overlays(page)
                 start = 0
                 while not self._run_phase(page, "login", self.script.login, result, start):
                     start = self._hold(page, result)
                     if start is None:
                         return result
+                # Overlays only after sign-in: a sign-in's own dialogs (Sun Life's
+                # verification-code prompt has a Close button) must never be closed.
+                self._in_steps = True
+                self._watch_overlays(page)
                 self._account = 0
                 while True:
                     start = 0
@@ -679,8 +683,10 @@ class Runner:
             return
         for loc in self._overlay_locators:
             page.remove_locator_handler(loc)
+        self._overlay_locators.clear()
         self.script = Script.load(self.script.path)
-        self._watch_overlays(page)
+        if self._in_steps:
+            self._watch_overlays(page)
         log.info("hold: reloaded %s", self.script.path.name)
 
     def _watch_overlays(self, page) -> None:
