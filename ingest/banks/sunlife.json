@@ -16,12 +16,14 @@
     ],
     "hosts": [
       "www.sunlife.ca",
-      "www.sunnet.sunlife.com"
+      "www.sunnet.sunlife.com",
+      "secure.sunlife.ca"
     ],
     "post": [
-   "^https://www\\.sunnet\\.sunlife\\.com/public/transmit/mfa/api/[A-Za-z0-9_.-]+/auth/",
-   "^https://www\\.sunnet\\.sunlife\\.com/(?!public/|signin/|mysunlife/)[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){4}$"
-  ],
+      "^https://www\\.sunnet\\.sunlife\\.com/public/transmit/mfa/api/[A-Za-z0-9_.-]+/auth/",
+      "^https://www\\.sunnet\\.sunlife\\.com/member/getjwt$",
+      "^https://www\\.sunnet\\.sunlife\\.com/(?!public/|signin/|mysunlife/)[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){4}$"
+    ],
     "block": [
       "(?i)(fund-?switch|rebalanc|investment-?(change|instruction)|contribution-?change|withdraw|transfer|beneficiar)"
     ]
