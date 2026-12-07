@@ -115,11 +115,14 @@ def test_changed_selector_writes_scrubbed_failure_bundle(tmp_path):
     for leak in ("Jane", "Quixote", "4500", "9012", "1,234.56", "77812", fakebank.PASSWORD, fakebank.USERNAME):
         assert leak not in text, leak
     assert 'link "Account history"' in snap and "/accounts/:id/history" in snap
-    # Screenshot only after login, and it stays local.
+    # The renamed button matches nothing: the bundle says so without page text.
+    assert bundle["target"] == {"count": 0, "matches": []}
+    assert bundle["frames"] == []
+    # The screenshot stays local in the bundle folder.
     assert (bundle_dir / "screenshot.local.png").exists()
 
 
-def test_login_failure_bundle_has_no_screenshot_and_one_attempt(tmp_path):
+def test_login_failure_bundle_has_screenshot_and_one_attempt(tmp_path):
     with fakebank.FakeBank() as bank:
         secrets = dict(SECRETS, **{"fakebank/password": "wrong password"})
         runner, _ = make_runner(tmp_path, fakebank.script_dict(bank.url), secrets=secrets)
@@ -129,7 +132,7 @@ def test_login_failure_bundle_has_no_screenshot_and_one_attempt(tmp_path):
     assert bank.hits["POST /login"] == 1
     bundle = json.loads((result.failure_bundle / "bundle.json").read_text())
     assert bundle["phase"] == "login"
-    assert not (result.failure_bundle / "screenshot.local.png").exists()
+    assert (result.failure_bundle / "screenshot.local.png").exists()
     assert "wrong password" not in json.dumps(bundle)
 
 

@@ -4,7 +4,8 @@ Rules enforced here rather than left to each script:
   * one login attempt per run: no retries anywhere; any failure stops the run;
   * every request goes through the allowlist; money-moving URLs are always aborted,
     and an aborted navigation stops the run as an unexpected page;
-  * no Playwright tracing or video, ever, and no screenshots during login;
+  * no Playwright tracing or video, ever; a failure screenshot stays on the VM
+    for the owner (it can show the typed sign-in ID) and is never read by repair;
   * secret values only ever reach ``locator.fill`` and are redacted from errors.
 """
 
@@ -460,6 +461,8 @@ class Runner:
         snapshot = ""
         page_pattern = page_host = ""
         test_ids: list = []
+        target: dict | None = None
+        frames: list[str] = []
         if page is not None:
             page_pattern = url_pattern(page.url)
             page_host = urlsplit(page.url).hostname or ""
@@ -472,9 +475,16 @@ class Runner:
                 test_ids = self._test_ids(page)
             except PlaywrightError as exc:
                 test_ids = [f"(unavailable: {type(exc).__name__}: {mask_long_numbers(str(exc).splitlines()[0][:160])})"]
-            if phase != "login" and self.config.failure_screenshots:
+            if step.locator is not None:
+                target = self._target_state(page, step)
+            frames = [
+                f"{urlsplit(f.url).hostname or ''}{url_pattern(f.url)}"
+                for f in page.frames[1:20] if f.url.startswith("http")
+            ]
+            if self.config.failure_screenshots:
                 try:
-                    # Local only, for the human. Never read by the repair command.
+                    # Local only, for the owner; sign-in failures included (owner's
+                    # choice, 2026-12). Never read by the repair command or sent anywhere.
                     page.screenshot(path=str(folder / "screenshot.local.png"))
                 except PlaywrightError:
                     pass
@@ -490,6 +500,8 @@ class Runner:
             "host": page_host,
             "snapshot": snapshot,
             "test_ids": test_ids,
+            "target": target,
+            "frames": frames,
             "script_path": str(self.script.path) if self.script.path else None,
             "script": self.script.to_dict(),
         }
@@ -557,6 +569,28 @@ class Runner:
         log.info("browser: plain %s, attached with %s", cfg.chrome_binary, DRIVER)
         # Chrome's own default context: the profile on disk, its real window size.
         return browser.contexts[0]
+
+    def _target_state(self, page, step: Step) -> dict:
+        """What the failed step's locator found when the run stopped: how many
+        elements, and each one's state and size. Structure only, no page text,
+        so a "not visible" timeout says whether the element was missing, hidden,
+        zero-sized, disabled or duplicated."""
+        try:
+            loc = step.locator.resolve(page)
+            count = loc.count()
+            matches = []
+            for i in range(min(count, 5)):
+                el = loc.nth(i)
+                box = el.bounding_box(timeout=2_000)
+                matches.append({
+                    "visible": el.is_visible(),
+                    "enabled": el.is_enabled(timeout=2_000),
+                    "editable": el.is_editable(timeout=2_000) if step.action == "fill" else None,
+                    "box": None if box is None else {k: round(v) for k, v in box.items()},
+                })
+            return {"count": count, "matches": matches}
+        except PlaywrightError as exc:
+            return {"unavailable": f"{type(exc).__name__}: {mask_long_numbers(str(exc).splitlines()[0][:160])}"}
 
     def _test_ids(self, page) -> list[str]:
         """Developer labels on the page, read through element queries rather

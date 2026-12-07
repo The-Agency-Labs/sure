@@ -110,8 +110,9 @@ via `accounts` in `ingest.json`.
   one anyway, which gives no more protection than this. The limit: whoever has root
   on the VM, or a full copy of its disk, can decrypt them. Keep the VM's disk on
   encrypted storage on the host.
-- **No tracing or video, ever.** Screenshots only on failure *after* login. They
-  stay in the bundle folder on the VM and are never read by the repair command.
+- **No tracing or video, ever.** A failed step saves a screenshot, sign-in steps
+  included (it can show the typed sign-in ID). It stays in the bundle folder on the
+  VM, for your eyes only, and is never read by the repair command.
 - **Staying signed in (fewer "new device" flags):** each bank has its own Chrome
   profile under `~/sure/secrets/scraper/profiles/<bank>`, kept between runs. Cookies,
   local storage and the bank's "remember this device" token survive, so night after
@@ -296,7 +297,7 @@ Repeat for the other banks. If a bank's CSV isn't Simplii's shape, add a
 ## When a script breaks: repair
 
 A failed step leaves `~/sure/state/bundles/<bank>-<time>/bundle.json` (plus
-`screenshot.local.png` if it failed after login, for your eyes only). On the VM, as root:
+`screenshot.local.png`, for your eyes only). On the VM, as root:
 
 ```sh
 ~/sure/repo/ingest/deploy/ingest/ingest.sh repair ~/sure/state/bundles/simplii-20261117T033012
