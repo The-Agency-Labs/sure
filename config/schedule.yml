@@ -4,6 +4,13 @@
 # the worker then fails with `undefined method 'jid='` (we-promise/sure#1442).
 # import_market_data is scheduled dynamically by MarketDataScheduler.
 
+live_prices:
+  cron: "*/15 9-16 * * 1-5 America/New_York" # the job itself keeps to 09:30-16:15
+  class: "LivePricesJob"
+  active_job: true
+  queue: "scheduled"
+  description: "Refreshes today's prices and exchange rates for held securities during market hours"
+
 clean_syncs:
   cron: "0 * * * *" # every hour
   class: "SyncCleanerJob"
