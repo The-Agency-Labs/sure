@@ -52,7 +52,7 @@
       "intent": "enter the access ID",
       "locator": {
         "role": "textbox",
-        "name": "Email / Access ID"
+        "name": "Access ID"
       },
       "secret": "sunlife/username"
     },
