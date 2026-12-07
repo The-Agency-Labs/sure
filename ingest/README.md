@@ -274,6 +274,7 @@ Don't touch anything else. Then translate the recording into steps:
 | `page.get_by_label("Card number").fill("…")` | `{"action": "fill", "intent": "...", "locator": {"label": "Card number"}, "secret": "simplii/username"}` |
 | `page.get_by_role("button", name="Sign on").click()` | `{"action": "click", "intent": "...", "locator": {"role": "button", "name": "Sign on"}}` |
 | a pop-up you closed | `{"action": "dismiss", ...}` (skipped if it doesn't appear) |
+| a pop-up that shows at random moments (late-loading ads) | top-level `"overlays": [{"intent": "...", "locator": <its close button>}]`: clicked away before any action whenever it is showing |
 | the verification page | one `mfa` step: `detect`, `input`, `submit` locators |
 | `with page.expect_download(): ….click()` | `{"action": "download", ..., "save_as": "chequing__{today}.{ext}"}` |
 

@@ -79,17 +79,20 @@ ACCOUNTS = """<h1>Accounts</h1>
   <button id=dl onclick="location.href='/export/transactions.csv?acct=77812'">{download_label}</button>
 </section>
 <script>fetch('/beacon?webdriver=' + navigator.webdriver + '&ua=' + encodeURIComponent(navigator.userAgent))</script>
-<div role=dialog aria-label="Special offer" id=promo>
+<div role=dialog aria-label="Special offer" id=promo{promo_attrs}>
   <h2>Special offer for {holder}</h2>
   <button onclick="document.getElementById('promo').remove()">No thanks</button>
   <button onclick="location.href='/help-signup'">Yes, I want help</button>
 </div>
-<script>document.addEventListener('keydown', e => {{ if (e.key === 'Escape') {{ const p = document.getElementById('promo'); if (p) p.remove() }} }})</script>"""
+{promo_script}<script>document.addEventListener('keydown', e => {{ if (e.key === 'Escape') {{ const p = document.getElementById('promo'); if (p) p.remove() }} }})</script>"""
 
 
 class FakeBank:
-    def __init__(self, *, download_label: str = "Download transactions", require_mfa: bool = True, send_code: bool = False):
+    def __init__(self, *, download_label: str = "Download transactions", require_mfa: bool = True, send_code: bool = False, promo_delay_ms: int | None = None):
         self.download_label = download_label
+        # Show the promo this long after the page loads, covering the whole page
+        # (Sun Life's ads load late), instead of inline from the start.
+        self.promo_delay_ms = promo_delay_ms
         self.require_mfa = require_mfa
         self.send_code = send_code
         self.exports: list[str] = []
@@ -97,6 +100,14 @@ class FakeBank:
         self.beacons: list[dict[str, str]] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def _promo(self) -> dict[str, str]:
+        if self.promo_delay_ms is None:
+            return {"promo_attrs": "", "promo_script": ""}
+        return {
+            "promo_attrs": ' style="display:none;position:fixed;inset:0;background:#fff"',
+            "promo_script": f"<script>setTimeout(() => {{ const p = document.getElementById('promo'); if (p) p.style.display = 'block' }}, {self.promo_delay_ms})</script>\n",
+        }
 
     @property
     def url(self) -> str:
@@ -153,7 +164,7 @@ class FakeBank:
                 elif path == "/accounts":
                     self._page(
                         "Accounts",
-                        ACCOUNTS.format(holder=HOLDER, balance=BALANCE, download_label=bank.download_label),
+                        ACCOUNTS.format(holder=HOLDER, balance=BALANCE, download_label=bank.download_label, **bank._promo()),
                     )
                 elif path == "/export/transactions.csv":
                     bank.exports.append(urlsplit(self.path).query)

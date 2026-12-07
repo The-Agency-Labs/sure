@@ -325,6 +325,23 @@ DEFAULT_BLOCK: tuple[str, ...] = tuple(
 
 
 @dataclass(frozen=True)
+class Overlay:
+    """A pop-up to click away whenever it shows: `locator` is the button to click."""
+
+    intent: str
+    locator: Locator
+
+    @classmethod
+    def parse(cls, data: dict[str, Any]) -> "Overlay":
+        if not isinstance(data, dict) or set(data) != {"intent", "locator"}:
+            raise ScriptError(f"an overlay needs exactly intent and locator: {data!r}")
+        return cls(str(data["intent"]), Locator.parse(data["locator"]))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"intent": self.intent, "locator": self.locator.to_dict()}
+
+
+@dataclass(frozen=True)
 class Script:
     institution: str
     allowlist: Allowlist
@@ -333,6 +350,9 @@ class Script:
     currency: str = "CAD"
     placeholder: bool = False  # true until the real flow is recorded; the scraper refuses to run it
     for_each_account: Locator | None = None  # repeat the steps phase per option of this dropdown
+    # Pop-ups that can cover the page at any moment (ads that load late): before
+    # every action, any of these that is visible is clicked away first.
+    overlays: tuple["Overlay", ...] = ()
     path: Path | None = field(default=None, compare=False)
 
     @classmethod
@@ -355,6 +375,7 @@ class Script:
             currency=data.get("currency", "CAD"),
             placeholder=bool(data.get("placeholder", False)),
             for_each_account=Locator.parse(data["for_each_account"]) if "for_each_account" in data else None,
+            overlays=tuple(Overlay.parse(o) for o in data.get("overlays", [])),
             path=path,
         )
         script._check_accounts()
@@ -393,6 +414,8 @@ class Script:
         }
         if self.for_each_account is not None:
             d["for_each_account"] = self.for_each_account.to_dict()
+        if self.overlays:
+            d["overlays"] = [o.to_dict() for o in self.overlays]
         if self.placeholder:
             d = {"placeholder": True, **d}
         return d

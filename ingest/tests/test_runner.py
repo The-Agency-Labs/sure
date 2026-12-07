@@ -494,3 +494,26 @@ def test_table_step_saves_rows_without_page_eval(tmp_path):
     data = json.loads(result.downloads[0].read_text())
     assert data["kind"] == "table"
     assert data["rows"][1] == ["03 Mar 2025", "Contribution (Member)\nFund A\n1 units at $2.00"]
+
+
+def test_overlay_is_closed_whenever_it_appears(tmp_path):
+    # The promo covers the whole page and the script has no dismiss step: the
+    # overlay handler must clear it before the next click can land.
+    with fakebank.FakeBank(promo_delay_ms=0) as bank:
+        data = fakebank.script_dict(bank.url)
+        data["steps"] = [s for s in data["steps"] if s["action"] != "dismiss"]
+        data["overlays"] = [{"intent": "close the promo", "locator": {"role": "button", "name": "No thanks"}}]
+        runner, _ = make_runner(tmp_path, data)
+        result = runner.run()
+
+    assert result.ok, result.error
+    assert bank.hits["GET /help-signup"] == 0
+
+
+def test_overlays_round_trip_and_reject_extra_keys():
+    from ingest.steps import Overlay, ScriptError
+
+    o = {"intent": "close an ad", "locator": {"css": "role=dialog >> role=button[name=/^close$/i]"}}
+    assert Overlay.parse(o).to_dict() == o
+    with pytest.raises(ScriptError):
+        Overlay.parse({**o, "key": "Escape"})

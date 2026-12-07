@@ -528,6 +528,7 @@ class Runner:
                 page.on("framenavigated", lambda f: log.info("%s %s%s", "page" if f == page.main_frame else "frame", urlsplit(f.url).hostname or "", url_pattern(f.url)) if f.url.startswith("http") else None)
                 page.on("response", lambda r: r.request.method == "POST" and log.info("POST %s %s%s", r.status, urlsplit(r.url).hostname or "", url_pattern(r.url)))
                 context.on("page", self._on_new_page)
+                self._watch_overlays(page)
                 if not self._run_phase(page, "login", self.script.login, result):
                     return result
                 self._account = 0
@@ -569,6 +570,17 @@ class Runner:
         log.info("browser: plain %s, attached with %s", cfg.chrome_binary, DRIVER)
         # Chrome's own default context: the profile on disk, its real window size.
         return browser.contexts[0]
+
+    def _watch_overlays(self, page) -> None:
+        """Before every action, click away any of the script's overlays that is
+        showing. Ads can appear seconds after a page loads, so a one-off dismiss
+        step at a fixed moment misses them; Playwright's locator handler checks
+        each time it is about to act."""
+        for overlay in self.script.overlays:
+            def handle(loc, overlay=overlay):
+                log.info("closing overlay: %s", overlay.intent)
+                loc.first.click(timeout=5_000)
+            page.add_locator_handler(overlay.locator.resolve(page), handle)
 
     def _target_state(self, page, step: Step) -> dict:
         """What the failed step's locator found when the run stopped: how many

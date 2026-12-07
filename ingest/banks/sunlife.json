@@ -30,6 +30,14 @@
       "(?i)(fund-?switch|rebalanc|investment-?(change|instruction)|contribution-?change|withdraw|transfer|beneficiar)"
     ]
   },
+  "overlays": [
+    {
+      "intent": "close an ad pop-up (they vary and load late) without answering it",
+      "locator": {
+        "css": "role=dialog >> role=button[name=/^(close|fermer)$/i]"
+      }
+    }
+  ],
   "login": [
     {
       "action": "goto",
@@ -113,22 +121,6 @@
     }
   ],
   "steps": [
-    {
-      "action": "dismiss",
-      "intent": "close the ad pop-up without answering it",
-      "locator": {
-        "css": "role=dialog >> role=button[name=/^(close|fermer)$/i]"
-      },
-      "timeout_ms": 12000
-    },
-    {
-      "action": "dismiss",
-      "intent": "decline the ad pop-up if it has no close button",
-      "locator": {
-        "css": "role=dialog >> role=button[name=/^(no thanks|not now|non merci|pas maintenant)$/i]"
-      },
-      "timeout_ms": 1500
-    },
     {
       "action": "click",
       "intent": "open the pension plan",
