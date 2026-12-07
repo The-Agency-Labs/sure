@@ -21,6 +21,7 @@ class FakeSure:
     def __init__(self):
         self.entries = {}
         self.valuations = {}
+        self.trades = []
         self.requests = []
         sure = self
 
@@ -39,6 +40,12 @@ class FakeSure:
             def do_GET(self):
                 if self.headers.get("X-Api-Key") != KEY:
                     return self._json(401, {"error": "unauthorized"})
+                if self.path.startswith("/api/v1/trades"):
+                    acct = self.path.split("account_id=")[1].split("&")[0]
+                    mine = [t for t in sure.trades if t["account_id"] == acct]
+                    return self._json(200, {"trades": [{"id": t["id"], "date": t["date"], "qty": t["qty"] if t["type"] == "buy" else "-" + t["qty"],
+                                                        "security": {"ticker": (t.get("ticker") or t.get("manual_ticker")).split("|")[0]}} for t in mine],
+                                            "pagination": {"page": 1, "per_page": 100, "total_count": len(mine), "total_pages": 1}})
                 self._json(200, {"accounts": ACCOUNTS, "pagination": {"page": 1, "per_page": 100, "total_count": 2, "total_pages": 1}})
 
             def do_POST(self):
@@ -57,6 +64,10 @@ class FakeSure:
                     signed = -abs(amt) if t["nature"] in ("income", "inflow") else abs(amt)
                     sure.entries[key] = {"id": f"e{len(sure.entries)}", "signed": str(signed)}
                     return self._json(201, sure.entries[key])
+                if self.path == "/api/v1/trades":
+                    t = dict(body["trade"], id=f"t{len(sure.trades)}")
+                    sure.trades.append(t)
+                    return self._json(201, {"id": t["id"]})
                 if self.path == "/api/v1/valuations":
                     v = body["valuation"]
                     existed = (v["account_id"], v["date"]) in sure.valuations
@@ -203,3 +214,77 @@ def test_unknown_file_kind_for_institution_is_flagged(tmp_path, sure):
     raw = setup(tmp_path, {"sunlife/2026/rrsp__x.csv": "a,b\n"})
     stats = loader(tmp_path, raw, sure).run()
     assert stats.review and "no parser configured for .csv" in (tmp_path / "review/sunlife_2026_rrsp__x.csv.json").read_text()
+
+
+# -- trades (Sun Life funds as securities) -------------------------------------
+
+SL_HEADER = ["Date", "Plan", "Activity/Description", "Amount"]
+SL_ROWS = [
+    SL_HEADER,
+    # Sunday: the stand-in has no close that day, Friday's is used.
+    ["01 Mar 2026", "DCPP", "Contribution (Member)\nExample US Index (Reg)\n8.00000 units at $12.5000", "$100.00"],
+    ["", "", "Contribution (Member)\nExample Target 2065\n5.00000 units at $10.0000", "$50.00"],
+    ["", "", "Administration Fee\nExample US Index (Reg)\n0.08000 units at $12.5000", "$1.00"],
+]
+SL_SECURITIES = {"sunlife:pension": {
+    "Example US Index (Reg)": {"ticker": "VFV|XTSE", "proxy": True},
+    "Example Target 2065": {"manual_ticker": "SL-T2065"},
+}}
+
+
+def sl_setup(tmp_path, securities=SL_SECURITIES):
+    raw = tmp_path / "raw"
+    (raw / "sunlife/2026").mkdir(parents=True)
+    (raw / "sunlife/2026/pension__2026-03-02.json").write_text(json.dumps({"kind": "table", "rows": SL_ROWS}))
+    prices = tmp_path / "prices"
+    prices.mkdir()
+    (prices / "VFV_XTSE.json").write_text(json.dumps({"ticker": "VFV|XTSE", "currency": "CAD", "closes": {"2026-02-26": "120.00", "2026-02-27": "125.00"}}))
+    cfg = {"accounts": {"sunlife:pension": "Test Pension"}, "formats": {"sunlife": {"parser": {"json": "sunlife_web"}}},
+           "prices_dir": str(prices)}
+    if securities is not None:
+        cfg["securities"] = securities
+    return raw, cfg
+
+
+def sl_loader(tmp_path, raw, cfg, sure):
+    return Loader(cfg, raw, tmp_path / "normalized", tmp_path / "review", SureClient(sure.url, KEY))
+
+
+def test_fund_rows_become_trades_proxy_sized_by_value(tmp_path, sure):
+    raw, cfg = sl_setup(tmp_path)
+    stats = sl_loader(tmp_path, raw, cfg, sure).run()
+    assert stats.created == 3 and stats.trades == 3 and not stats.review and not stats.errors
+    got = [(t["type"], t.get("ticker") or t.get("manual_ticker"), t["qty"], t["price"], t["date"]) for t in sure.trades]
+    assert got == [
+        ("buy", "VFV|XTSE", "0.800000", "125.00", "2026-03-01"),   # $100 / Friday's 125.00
+        ("buy", "SL-T2065", "5.00000", "10.0000", "2026-03-01"),   # the fund's own units and price
+        ("sell", "VFV|XTSE", "0.008000", "125.00", "2026-03-01"),  # the fee sells units
+    ]
+    assert all(t["account_id"] == ACCOUNTS[1]["id"] and t["currency"] == "CAD" for t in sure.trades)
+
+
+def test_trade_reruns_post_nothing_even_without_the_ledgers(tmp_path, sure):
+    raw, cfg = sl_setup(tmp_path)
+    sl_loader(tmp_path, raw, cfg, sure).run()
+    # A later scrape covering the same days, then both ledgers lost.
+    (raw / "sunlife/2026/pension__2026-03-16.json").write_text(json.dumps({"kind": "table", "rows": SL_ROWS}))
+    (tmp_path / "normalized/.ledger.json").unlink()
+    (tmp_path / "normalized/.trades.json").unlink()
+    stats = sl_loader(tmp_path, raw, cfg, sure).run()
+    assert stats.trades == 0 and len(sure.trades) == 3 and stats.created == 0
+
+
+def test_files_loaded_before_securities_catch_up_once(tmp_path, sure):
+    raw, cfg = sl_setup(tmp_path, securities=None)
+    assert sl_loader(tmp_path, raw, cfg, sure).run().created == 3 and not sure.trades
+    cfg["securities"] = SL_SECURITIES
+    first = sl_loader(tmp_path, raw, cfg, sure).run()
+    assert first.files == 1 and first.created == 0 and first.existing == 3 and first.trades == 3
+    assert sl_loader(tmp_path, raw, cfg, sure).run().files == 0
+
+
+def test_unmapped_fund_sends_the_file_to_review(tmp_path, sure):
+    raw, cfg = sl_setup(tmp_path, securities={"sunlife:pension": {"Example US Index (Reg)": {"ticker": "VFV|XTSE", "proxy": True}}})
+    stats = sl_loader(tmp_path, raw, cfg, sure).run()
+    assert stats.review and "Example Target 2065" in json.dumps(json.loads((tmp_path / "review").iterdir().__next__().read_text()))
+    assert not sure.trades

@@ -150,8 +150,8 @@ def cmd_load(args, cfg) -> int:
         client = SureClient(cfg["sure"]["url"], key)
     stats = Loader(cfg, p["raw"], p["normalized"], p["review"], client).run(dry_run=args.dry_run)
     log.info(
-        "files %d, new %d, already present %d, balances %d, review %d, errors %d",
-        stats.files, stats.created, stats.existing, stats.balances, len(stats.review), len(stats.errors),
+        "files %d, new %d, already present %d, trades %d, balances %d, review %d, errors %d",
+        stats.files, stats.created, stats.existing, stats.trades, stats.balances, len(stats.review), len(stats.errors),
     )
     if stats.review or stats.errors:
         notifier(cfg).notify("Finance sync: some files need review.")

@@ -71,6 +71,7 @@ services:
       - ${FINANCE_DIR:?set FINANCE_DIR in .env}/raw:/srv/finance/raw:ro
       - ${FINANCE_DIR}/normalized:/srv/finance/normalized
       - ${STACK_DIR}/state/review:/srv/ingest-state/review
+      - ${STACK_DIR}/state/prices:/srv/ingest-state/prices:ro   # proxy-prices.sh
     networks: [sure_net]
 
 networks:

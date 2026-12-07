@@ -70,6 +70,28 @@ class SureClient:
             raise SureError(status, json.dumps(data))
         return PostResult(created=status == 201, id=str(data.get("id", "")))
 
+    def post_trade(self, account_id: str, *, date: str, side: str, qty: Decimal, price: Decimal, currency: str,
+                   ticker: str | None = None, manual_ticker: str | None = None) -> str:
+        """Create a buy/sell. `ticker` is "SYMBOL|MIC" (priced by Sure's provider);
+        `manual_ticker` makes an offline security priced from its trades."""
+        trade = {"account_id": account_id, "date": date, "type": side, "qty": str(qty), "price": str(price), "currency": currency}
+        trade.update({"ticker": ticker} if ticker else {"manual_ticker": manual_ticker})
+        status, data = self._request("POST", "/api/v1/trades", {"trade": trade})
+        if status not in (200, 201):
+            raise SureError(status, json.dumps(data))
+        return str(data.get("id", ""))
+
+    def trades(self, account_id: str) -> list[dict]:
+        out, page = [], 1
+        while True:
+            status, data = self._request("GET", f"/api/v1/trades?account_id={account_id}&page={page}&per_page=100")
+            if status != 200:
+                raise SureError(status, json.dumps(data))
+            out += data.get("trades", [])
+            if page >= int(data.get("pagination", {}).get("total_pages", 1) or 1):
+                return out
+            page += 1
+
     def post_valuation(self, account_id: str, date: str, amount: Decimal, notes: str) -> PostResult:
         body = {
             "valuation": {"account_id": account_id, "date": date, "amount": format_amount(amount), "notes": notes},

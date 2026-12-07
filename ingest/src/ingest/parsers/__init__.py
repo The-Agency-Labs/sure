@@ -25,11 +25,28 @@ class BalanceUpdate:
 
 
 @dataclass
+class TradeLine:
+    """Units of a fund bought or sold, next to the cash record it came with.
+    `external_id` is the record's id + ":trade"; `amount` is the record's
+    signed cash amount (positive = money went into the fund)."""
+
+    external_id: str
+    account_ref: str
+    date: str
+    fund: str
+    units: Decimal
+    unit_price: Decimal
+    amount: Decimal
+    currency: str
+
+
+@dataclass
 class Parsed:
     records: list[Record] = field(default_factory=list)
     opening: Decimal | None = None
     closing: Decimal | None = None
     balance: BalanceUpdate | None = None
+    trades: list[TradeLine] = field(default_factory=list)
 
 
 def account_ref_from(path: Path) -> str:

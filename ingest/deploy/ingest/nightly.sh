@@ -36,6 +36,12 @@ for bank in $due; do
     status=1
   fi
 done
+# Stand-in ("proxy") securities need their closes for the trade dates.
+for t in $(python3 -c 'import json,os; c=json.load(open(os.environ["INGEST_CONFIG"])); l=c.get("loader", c)
+print(" ".join(sorted({s["ticker"] for f in l.get("securities", {}).values() for s in f.values() if s.get("proxy")})))'); do
+  echo "== prices $t"
+  ./proxy-prices.sh "${t%|*}" "${t#*|}" || status=1
+done
 echo "== load"
 docker compose run --rm --no-deps loader load || status=1
 exit $status

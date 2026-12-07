@@ -25,7 +25,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from ..canonical import build_records
-from . import ParseError, Parsed, account_ref_from, check_dates, parse_money
+from . import ParseError, Parsed, TradeLine, account_ref_from, check_dates, parse_money
 from . import captured_balance
 
 UNITS = re.compile(r"([\d,]+(?:\.\d+)?)\s+units?\s+at\s+\$?\s?([\d,]+(?:\.\d+)?)", re.IGNORECASE)
@@ -52,6 +52,7 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
     if i_date is None or i_activity is None:
         raise ParseError(f"unexpected table header ({len(header)} columns)")
     out: list[tuple[str, Decimal, str]] = []
+    units_rows: list[tuple[str, Decimal, Decimal] | None] = []
     day = None
     for n, r in enumerate(body, 1):
         if len(r) <= max(i_date, i_activity):
@@ -79,9 +80,10 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
             sign = -1
         else:
             raise ParseError(f"row {n}: can't tell if this activity is money in or out")
+        m = next((UNITS.search(l) for l in lines if UNITS.search(l)), None)
+        units_rows.append((fund, *(Decimal(x.replace(",", "")) for x in m.groups())) if m and fund else None)
         amount = parse_money(r[i_amount]) if i_amount is not None and i_amount < len(r) and r[i_amount].strip() else None
         if amount is None:
-            m = next((UNITS.search(l) for l in lines if UNITS.search(l)), None)
             if not m:
                 raise ParseError(f"row {n}: no amount and no 'units at price'")
             units, price = (Decimal(x.replace(",", "")) for x in m.groups())
@@ -89,7 +91,12 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
         out.append((day, sign * abs(amount), (f"{activity} - {fund}" if fund else activity) + note))
     records = build_records(out, account_ref=account_ref, currency=currency, source="sunlife", raw_file=raw_file)
     check_dates(records)
-    return Parsed(records=records)
+    trades = [
+        TradeLine(f"{rec.external_id}:trade", account_ref, rec.date, u[0], u[1], u[2], rec.amount, currency)
+        for rec, u in zip(records, units_rows)
+        if u is not None
+    ]
+    return Parsed(records=records, trades=trades)
 
 
 def parse(path: Path, *, currency: str = "CAD", **kw) -> Parsed:

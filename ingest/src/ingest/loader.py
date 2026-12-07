@@ -6,6 +6,17 @@ scrape pulls the last ~30 days) and handled by ``source`` + ``external_id``.
 
 A file whose opening balance + transactions != closing balance is flagged in
 ``review/`` and not loaded.
+
+Investment accounts listed under ``securities`` in the config also get trades:
+each parsed TradeLine becomes a buy/sell of the security its fund maps to.
+  {"ticker": "VFV|XTSE", "proxy": true}  a listed stand-in priced by Sure's
+      provider: the trade is sized by value (cash / the stand-in's close that
+      day, from ``prices_dir``, written by deploy/ingest/proxy-prices.sh).
+  {"manual_ticker": "..."}  an offline security at the fund's own units and
+      unit price.
+Sure's trade API has no external_id, so ``normalized/.trades.json`` remembers
+what was posted; if it is lost, existing trades are matched on date, ticker
+and quantity before posting.
 """
 
 from __future__ import annotations
@@ -20,7 +31,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from .parsers import ParseError, Parsed
+from .parsers import ParseError, Parsed, TradeLine
 from .sure import SureClient
 
 log = logging.getLogger("ingest.loader")
@@ -40,6 +51,7 @@ class LoadStats:
     created: int = 0
     existing: int = 0
     balances: int = 0
+    trades: int = 0
     review: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -54,6 +66,10 @@ class Loader:
         self.ledger_path = normalized_root / ".ledger.json"
         self.ledger = json.loads(self.ledger_path.read_text()) if self.ledger_path.exists() else {}
         self._account_ids: dict[str, str] | None = None
+        self.trades_path = normalized_root / ".trades.json"
+        self.trade_ledger = json.loads(self.trades_path.read_text()) if self.trades_path.exists() else {}
+        self.prices_root = Path(config.get("prices_dir", "/srv/ingest-state/prices"))
+        self._existing_trades: dict[str, list[dict]] = {}
 
     # -- helpers -------------------------------------------------------------
 
@@ -113,10 +129,97 @@ class Loader:
             if not path.is_file() or path.name.startswith("."):
                 continue
             rel = str(path.relative_to(self.raw_root))
-            if self.ledger.get(rel, {}).get("status") in ("loaded", "review"):
+            entry = self.ledger.get(rel, {})
+            institution = path.parts[-3]
+            # Loaded before trades existed for this institution: run once more
+            # for the trades (its transactions come back "already present").
+            catch_up = entry.get("status") == "loaded" and "trades" not in entry and self._has_securities(institution)
+            if entry.get("status") in ("loaded", "review") and not catch_up:
                 continue
-            out.append((path.parts[-3], path))
+            out.append((institution, path))
         return out
+
+    # -- trades ----------------------------------------------------------------
+
+    def _has_securities(self, institution: str) -> bool:
+        return any(k.startswith(f"{institution}:") for k in self.config.get("securities", {}))
+
+    def _security_for(self, institution: str, line: TradeLine) -> dict | None:
+        funds = self.config.get("securities", {}).get(f"{institution}:{line.account_ref}")
+        if funds is None:
+            return None
+        sec = funds.get(line.fund)
+        if sec is None:
+            raise ParseError(f"no security mapped for fund {line.fund!r} in loader config 'securities'")
+        return sec
+
+    def _close(self, ticker: str, date: str) -> Decimal:
+        """The stand-in's close on `date`, or the last one before it (weekends,
+        holidays) within 7 days."""
+        f = self.prices_root / (ticker.replace("|", "_") + ".json")
+        if not f.exists():
+            raise ParseError(f"no prices for {ticker}: run proxy-prices.sh first")
+        closes = json.loads(f.read_text())["closes"]
+        day = dt.date.fromisoformat(date)
+        for back in range(8):
+            d = (day - dt.timedelta(days=back)).isoformat()
+            if d in closes:
+                return Decimal(str(closes[d]))
+        raise ParseError(f"no {ticker} close within a week before {date}")
+
+    def _already_posted(self, account_id: str, date: str, ticker: str, qty: Decimal) -> str | None:
+        if account_id not in self._existing_trades:
+            self._existing_trades[account_id] = self.client.trades(account_id)
+        symbol = ticker.split("|")[0].upper()
+        for t in self._existing_trades[account_id]:
+            if (t.get("date") == date and ((t.get("security") or {}).get("ticker") or "").upper() == symbol
+                    and abs(abs(Decimal(str(t.get("qty") or 0))) - qty) < Decimal("0.000001")):
+                return str(t.get("id"))
+        return None
+
+    def plan_trades(self, institution: str, parsed: Parsed) -> list[dict]:
+        """What each TradeLine becomes in Sure (raises on an unmapped fund)."""
+        out = []
+        for line in parsed.trades:
+            sec = self._security_for(institution, line)
+            if sec is None:
+                continue
+            if sec.get("proxy"):
+                price = self._close(sec["ticker"], line.date)
+                qty = (abs(line.amount) / price).quantize(Decimal("0.000001"))
+            else:
+                price, qty = line.unit_price, line.units
+            out.append({
+                "key": line.external_id, "date": line.date, "side": "buy" if line.amount > 0 else "sell",
+                "qty": qty, "price": price, "currency": line.currency, "account_ref": line.account_ref,
+                "ticker": sec.get("ticker"), "manual_ticker": sec.get("manual_ticker"),
+            })
+        return out
+
+    def post_trades(self, institution: str, plan: list[dict]) -> tuple[int, int]:
+        created = existing = 0
+        for t in plan:
+            if t["key"] in self.trade_ledger:
+                existing += 1
+                continue
+            account_id = self.account_id(institution, t["account_ref"])
+            symbol = t["ticker"] or t["manual_ticker"]
+            found = self._already_posted(account_id, t["date"], symbol, t["qty"])
+            if found:
+                self.trade_ledger[t["key"]] = found
+                existing += 1
+            else:
+                self.trade_ledger[t["key"]] = self.client.post_trade(
+                    account_id, date=t["date"], side=t["side"], qty=t["qty"], price=t["price"],
+                    currency=t["currency"], ticker=t["ticker"], manual_ticker=t["manual_ticker"])
+                created += 1
+            self._save_trades()
+        return created, existing
+
+    def _save_trades(self) -> None:
+        tmp = self.trades_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.trade_ledger, indent=2, sort_keys=True))
+        os.replace(tmp, self.trades_path)
 
     def run(self, dry_run: bool = False) -> LoadStats:
         stats = LoadStats()
@@ -132,12 +235,17 @@ class Loader:
             if problem:
                 self._flag(rel, problem, stats)
                 continue
+            try:
+                plan = self.plan_trades(institution, parsed)
+            except ParseError as exc:
+                self._flag(rel, str(exc), stats)
+                continue
 
             out = self.normalized_root / institution / (path.stem + ".jsonl")
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text("".join(r.to_json() + "\n" for r in parsed.records))
             if dry_run:
-                log.info("dry run: %s -> %d records", rel, len(parsed.records))
+                log.info("dry run: %s -> %d records, %d trades", rel, len(parsed.records), len(plan))
                 continue
 
             try:
@@ -146,6 +254,8 @@ class Loader:
                     res = self.client.post_transaction(record, self.account_id(institution, record.account_ref))
                     created += res.created
                     existing += not res.created
+                t_created, t_existing = self.post_trades(institution, plan)
+                stats.trades += t_created
                 if parsed.balance:
                     b = parsed.balance
                     self.client.post_valuation(self.account_id(institution, b.account_ref), b.date, b.amount, f"{institution} statement")
@@ -163,7 +273,9 @@ class Loader:
                 "existing": existing,
                 "loaded_at": dt.datetime.now().isoformat(timespec="seconds"),
             }
-            log.info("%s: %d new, %d already present", rel, created, existing)
+            if self._has_securities(institution):
+                self.ledger[rel]["trades"] = t_created + t_existing
+            log.info("%s: %d new, %d already present; trades %d new, %d already posted", rel, created, existing, t_created, t_existing)
         if not dry_run:
             self._save_ledger()
         return stats
