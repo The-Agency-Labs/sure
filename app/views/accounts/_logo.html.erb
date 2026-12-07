@@ -7,10 +7,14 @@
   "full" => "w-full h-full"
 } %>
 
+<%# Without a logo the badge shows the account currency's flag (CAD -> CA),
+    or the name's first letter for currencies with no single country. %>
+<% flag = currency_flag(account.currency) %>
 <% initials = {
   variant: :text,
   hex_color: color || account.accountable&.color,
-  text: account.name.to_s,
+  text: flag || account.name.to_s,
+  text_length: flag ? flag.length : 1,
   size: size,
   rounded: true
 } %>
