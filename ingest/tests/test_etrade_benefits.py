@@ -143,6 +143,7 @@ def test_benefits_and_cash_only_statements(tmp_path, monkeypatch, sure):  # noqa
     got = [(t["date"], t["qty"], t["price"]) for t in sure.trades]
     assert got == [("2026-10-30", "10.000", "34.0000"), ("2026-11-30", "20.000", "35.0000"), ("2026-11-01", "0.100", "40.0000")]
     assert "market value $40.00" in sure.trades[0]["notes"]
+    assert [t.get("market_price") for t in sure.trades] == ["40.0000", "42.0000", None]   # FMV for the "gain over tax cost" view
     cash = sorted(Decimal(e["signed"]) for e in sure.entries.values())
     # money in: 2 purchases, the dividend; out: tax withheld. No transfer or reinvestment lines from the statement.
     assert cash == [Decimal("-700.00"), Decimal("-340.00"), Decimal("-5.00"), Decimal("0.75")]
@@ -172,3 +173,22 @@ def test_benefits_total_that_drifts_goes_to_review(tmp_path, monkeypatch, sure):
     assert len(stats.review) == 1
     note = json.loads(next((tmp_path / "review").iterdir()).read_text())
     assert "differs from Sure" in note["reason"]
+
+
+def test_market_price_is_filled_in_on_trades_posted_without_it(tmp_path, sure):  # noqa: F811
+    raw = tmp_path / "raw"
+    (raw / "etrade/2026").mkdir(parents=True)
+    (raw / "etrade/2026/stockplan__2026-12-07.csv").write_text(as_csv(ROWS))
+    cfg = {"accounts": {"etrade:stockplan": "Test Pension"}, "formats": {"etrade": {"parser": {"csv": "etrade_benefits"}}},
+           "securities": {"etrade:stockplan": {"EXC": {"ticker": "EXC|XNYS"}}}}
+    loader = lambda: Loader(cfg, raw, tmp_path / "normalized", tmp_path / "review", SureClient(sure.url, KEY))  # noqa: E731
+    loader().run()
+    ledger = tmp_path / "normalized/.trades.json"
+    old = {k: {f: v[f] for f in ("id", "qty", "price")} for k, v in json.loads(ledger.read_text()).items()}
+    ledger.write_text(json.dumps(old))                     # as written before market prices existed
+    for t in sure.trades:
+        t.pop("market_price", None)
+    (raw / "etrade/2026/stockplan__2026-12-08.csv").write_text(as_csv(ROWS))
+    stats = loader().run()
+    assert stats.trades == 0 and len(sure.trades) == 3
+    assert [t.get("market_price") for t in sure.trades] == ["40.0000", "42.0000", None]

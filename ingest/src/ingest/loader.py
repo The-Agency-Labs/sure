@@ -213,6 +213,13 @@ class Loader:
                 qty = sum((l.units for l, _ in members), Decimal(0))
                 price = (cash / qty).quantize(Decimal("0.0001")) if qty else members[0][0].unit_price
             fund = members[0][0].fund
+            # Market value per share (ESPP: purchase-date FMV), weighted like the
+            # price; only when every merged line has one.
+            market = None
+            if all(l.market_price is not None for l, _ in members):
+                units = sum((l.units for l, _ in members), Decimal(0))
+                if units:
+                    market = (sum((l.units * l.market_price for l, _ in members), Decimal(0)) / units).quantize(Decimal("0.0001"))
             note = DISPLAY_NAMES.get(institution, institution.title()) + ": " + fund + " | " + "; ".join(
                 f"{l.activity or side} {l.units} units at ${l.unit_price}"
                 + (f" (market value ${l.market_price})" if l.market_price is not None else "") for l, _ in members)
@@ -220,17 +227,26 @@ class Loader:
                 "key": f"{institution}:{account_ref}:{date}:{symbol}:{side}", "date": date, "side": side,
                 "qty": qty, "price": price, "currency": members[0][0].currency, "account_ref": account_ref,
                 "ticker": sec.get("ticker"), "manual_ticker": sec.get("manual_ticker"), "notes": note,
+                "market_price": market,
             })
         return out
 
     def post_trades(self, institution: str, plan: list[dict]) -> tuple[int, int]:
         created = existing = 0
         for t in plan:
+            market = t.get("market_price")
             known = self.trade_ledger.get(t["key"])
             if isinstance(known, dict):
+                fields = {}
                 if Decimal(known["qty"]) != t["qty"] or Decimal(known["price"]) != t["price"]:
-                    self.client.update_trade(known["id"], qty=t["qty"], price=t["price"], notes=t["notes"])
+                    fields.update(qty=t["qty"], price=t["price"], notes=t["notes"])
+                if market is not None and known.get("market_price") != str(market):
+                    fields["market_price"] = market  # also fills it in on trades posted before it existed
+                if fields:
+                    self.client.update_trade(known["id"], **fields)
                     known.update(qty=str(t["qty"]), price=str(t["price"]))
+                    if market is not None:
+                        known["market_price"] = str(market)
                     self._save_trades()
                 existing += 1
                 continue
@@ -240,13 +256,19 @@ class Loader:
             if found:
                 existing += 1
                 trade_id = found
+                if market is not None:
+                    self.client.update_trade(trade_id, market_price=market)
             else:
                 trade_id = self.client.post_trade(
                     account_id, date=t["date"], side=t["side"], qty=t["qty"], price=t["price"],
                     currency=t["currency"], ticker=t["ticker"], manual_ticker=t["manual_ticker"])
-                self.client.update_trade(trade_id, notes=t["notes"])  # create doesn't take notes
+                # Create takes neither notes nor (on a stock Sure) market_price; a Sure
+                # without the field drops it as an unpermitted parameter.
+                self.client.update_trade(trade_id, notes=t["notes"], **({"market_price": market} if market is not None else {}))
                 created += 1
             self.trade_ledger[t["key"]] = {"id": trade_id, "qty": str(t["qty"]), "price": str(t["price"])}
+            if market is not None:
+                self.trade_ledger[t["key"]]["market_price"] = str(market)
             self._save_trades()
         return created, existing
 
