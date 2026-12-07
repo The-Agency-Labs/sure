@@ -81,6 +81,17 @@ class SureClient:
             raise SureError(status, json.dumps(data))
         return str(data.get("id", ""))
 
+    def update_trade(self, trade_id: str, **fields) -> None:
+        body = {"trade": {k: (str(v) if isinstance(v, Decimal) else v) for k, v in fields.items()}}
+        status, data = self._request("PATCH", f"/api/v1/trades/{trade_id}", body)
+        if status != 200:
+            raise SureError(status, json.dumps(data))
+
+    def delete_trade(self, trade_id: str) -> None:
+        status, data = self._request("DELETE", f"/api/v1/trades/{trade_id}")
+        if status not in (200, 204, 404):
+            raise SureError(status, json.dumps(data))
+
     def trades(self, account_id: str) -> list[dict]:
         out, page = [], 1
         while True:

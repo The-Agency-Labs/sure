@@ -14,9 +14,12 @@ each parsed TradeLine becomes a buy/sell of the security its fund maps to.
       day, from ``prices_dir``, written by deploy/ingest/proxy-prices.sh).
   {"manual_ticker": "..."}  an offline security at the fund's own units and
       unit price.
-Sure's trade API has no external_id, so ``normalized/.trades.json`` remembers
-what was posted; if it is lost, existing trades are matched on date, ticker
-and quantity before posting.
+Lines are merged into one trade per security, day and side (two contributions
+into the same fund on a payday are one buy), with a note listing the fund's
+own lines. Sure's trade API has no external_id, so ``normalized/.trades.json``
+remembers each merged trade (id, qty, price); a later file with a different
+total for that day updates the trade instead of adding one. If the file is
+lost, existing trades are matched on date, ticker and quantity.
 """
 
 from __future__ import annotations
@@ -178,41 +181,60 @@ class Loader:
         return None
 
     def plan_trades(self, institution: str, parsed: Parsed) -> list[dict]:
-        """What each TradeLine becomes in Sure (raises on an unmapped fund)."""
-        out = []
+        """What the TradeLines become in Sure: one trade per security, day and
+        side (raises on an unmapped fund)."""
+        groups: dict[tuple, list[tuple[TradeLine, dict]]] = {}
         for line in parsed.trades:
             sec = self._security_for(institution, line)
             if sec is None:
                 continue
+            side = "buy" if line.amount > 0 else "sell"
+            symbol = sec.get("ticker") or sec.get("manual_ticker")
+            groups.setdefault((line.account_ref, line.date, symbol, side), []).append((line, sec))
+        out = []
+        for (account_ref, date, symbol, side), members in groups.items():
+            sec = members[0][1]
+            cash = sum((abs(l.amount) for l, _ in members), Decimal(0))
             if sec.get("proxy"):
-                price = self._close(sec["ticker"], line.date)
-                qty = (abs(line.amount) / price).quantize(Decimal("0.000001"))
+                price = self._close(sec["ticker"], date)
+                qty = (cash / price).quantize(Decimal("0.000001"))
             else:
-                price, qty = line.unit_price, line.units
+                qty = sum((l.units for l, _ in members), Decimal(0))
+                price = (cash / qty).quantize(Decimal("0.0001")) if qty else members[0][0].unit_price
+            fund = members[0][0].fund
+            note = "Sun Life: " + fund + " | " + "; ".join(
+                f"{l.activity or side} {l.units} units at ${l.unit_price}" for l, _ in members)
             out.append({
-                "key": line.external_id, "date": line.date, "side": "buy" if line.amount > 0 else "sell",
-                "qty": qty, "price": price, "currency": line.currency, "account_ref": line.account_ref,
-                "ticker": sec.get("ticker"), "manual_ticker": sec.get("manual_ticker"),
+                "key": f"{institution}:{account_ref}:{date}:{symbol}:{side}", "date": date, "side": side,
+                "qty": qty, "price": price, "currency": members[0][0].currency, "account_ref": account_ref,
+                "ticker": sec.get("ticker"), "manual_ticker": sec.get("manual_ticker"), "notes": note,
             })
         return out
 
     def post_trades(self, institution: str, plan: list[dict]) -> tuple[int, int]:
         created = existing = 0
         for t in plan:
-            if t["key"] in self.trade_ledger:
+            known = self.trade_ledger.get(t["key"])
+            if isinstance(known, dict):
+                if Decimal(known["qty"]) != t["qty"] or Decimal(known["price"]) != t["price"]:
+                    self.client.update_trade(known["id"], qty=t["qty"], price=t["price"], notes=t["notes"])
+                    known.update(qty=str(t["qty"]), price=str(t["price"]))
+                    self._save_trades()
                 existing += 1
                 continue
             account_id = self.account_id(institution, t["account_ref"])
             symbol = t["ticker"] or t["manual_ticker"]
             found = self._already_posted(account_id, t["date"], symbol, t["qty"])
             if found:
-                self.trade_ledger[t["key"]] = found
                 existing += 1
+                trade_id = found
             else:
-                self.trade_ledger[t["key"]] = self.client.post_trade(
+                trade_id = self.client.post_trade(
                     account_id, date=t["date"], side=t["side"], qty=t["qty"], price=t["price"],
                     currency=t["currency"], ticker=t["ticker"], manual_ticker=t["manual_ticker"])
+                self.client.update_trade(trade_id, notes=t["notes"])  # create doesn't take notes
                 created += 1
+            self.trade_ledger[t["key"]] = {"id": trade_id, "qty": str(t["qty"]), "price": str(t["price"])}
             self._save_trades()
         return created, existing
 

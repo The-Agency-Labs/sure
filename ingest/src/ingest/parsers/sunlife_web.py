@@ -81,7 +81,7 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
         else:
             raise ParseError(f"row {n}: can't tell if this activity is money in or out")
         m = next((UNITS.search(l) for l in lines if UNITS.search(l)), None)
-        units_rows.append((fund, *(Decimal(x.replace(",", "")) for x in m.groups())) if m and fund else None)
+        units_rows.append((fund, *(Decimal(x.replace(",", "")) for x in m.groups()), activity) if m and fund else None)
         amount = parse_money(r[i_amount]) if i_amount is not None and i_amount < len(r) and r[i_amount].strip() else None
         if amount is None:
             if not m:
@@ -92,7 +92,7 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
     records = build_records(out, account_ref=account_ref, currency=currency, source="sunlife", raw_file=raw_file)
     check_dates(records)
     trades = [
-        TradeLine(f"{rec.external_id}:trade", account_ref, rec.date, u[0], u[1], u[2], rec.amount, currency)
+        TradeLine(f"{rec.external_id}:trade", account_ref, rec.date, u[0], u[1], u[2], rec.amount, currency, u[3])
         for rec, u in zip(records, units_rows)
         if u is not None
     ]

@@ -75,6 +75,21 @@ class FakeSure:
                     return self._json(200 if existed and body.get("upsert") else 201, {"id": "v"})
                 self._json(404, {})
 
+            def do_PATCH(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                tid = self.path.rsplit("/", 1)[1]
+                sure.requests.append((self.path, body))
+                for t in sure.trades:
+                    if t["id"] == tid:
+                        t.update(body["trade"])
+                        return self._json(200, {"id": tid})
+                self._json(404, {})
+
+            def do_DELETE(self):
+                tid = self.path.rsplit("/", 1)[1]
+                sure.trades[:] = [t for t in sure.trades if t["id"] != tid]
+                self._json(200, {})
+
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -223,6 +238,7 @@ SL_ROWS = [
     SL_HEADER,
     # Sunday: the stand-in has no close that day, Friday's is used.
     ["01 Mar 2026", "DCPP", "Contribution (Member)\nExample US Index (Reg)\n8.00000 units at $12.5000", "$100.00"],
+    ["", "", "Contribution (Employer)\nExample US Index (Reg)\n2.00000 units at $12.5000", "$25.00"],
     ["", "", "Contribution (Member)\nExample Target 2065\n5.00000 units at $10.0000", "$50.00"],
     ["", "", "Administration Fee\nExample US Index (Reg)\n0.08000 units at $12.5000", "$1.00"],
 ]
@@ -253,13 +269,15 @@ def sl_loader(tmp_path, raw, cfg, sure):
 def test_fund_rows_become_trades_proxy_sized_by_value(tmp_path, sure):
     raw, cfg = sl_setup(tmp_path)
     stats = sl_loader(tmp_path, raw, cfg, sure).run()
-    assert stats.created == 3 and stats.trades == 3 and not stats.review and not stats.errors
+    assert stats.created == 4 and stats.trades == 3 and not stats.review and not stats.errors
     got = [(t["type"], t.get("ticker") or t.get("manual_ticker"), t["qty"], t["price"], t["date"]) for t in sure.trades]
     assert got == [
-        ("buy", "VFV|XTSE", "0.800000", "125.00", "2026-03-01"),   # $100 / Friday's 125.00
+        ("buy", "VFV|XTSE", "1.000000", "125.00", "2026-03-01"),   # member + employer, $125 / Friday's 125.00: one buy
         ("buy", "SL-T2065", "5.00000", "10.0000", "2026-03-01"),   # the fund's own units and price
         ("sell", "VFV|XTSE", "0.008000", "125.00", "2026-03-01"),  # the fee sells units
     ]
+    assert sure.trades[0]["notes"] == ("Sun Life: Example US Index (Reg) | Contribution (Member) 8.00000 units at $12.5000; "
+                                       "Contribution (Employer) 2.00000 units at $12.5000")
     assert all(t["account_id"] == ACCOUNTS[1]["id"] and t["currency"] == "CAD" for t in sure.trades)
 
 
@@ -274,12 +292,22 @@ def test_trade_reruns_post_nothing_even_without_the_ledgers(tmp_path, sure):
     assert stats.trades == 0 and len(sure.trades) == 3 and stats.created == 0
 
 
+def test_a_later_file_with_more_on_that_day_updates_the_merged_trade(tmp_path, sure):
+    raw, cfg = sl_setup(tmp_path)
+    sl_loader(tmp_path, raw, cfg, sure).run()
+    more = SL_ROWS + [["", "", "Contribution (Voluntary)\nExample US Index (Reg)\n4.00000 units at $12.5000", "$50.00"]]
+    (raw / "sunlife/2026/pension__2026-03-16.json").write_text(json.dumps({"kind": "table", "rows": more}))
+    stats = sl_loader(tmp_path, raw, cfg, sure).run()
+    assert stats.trades == 0 and len(sure.trades) == 3
+    assert sure.trades[0]["qty"] == "1.400000" and "Voluntary" in sure.trades[0]["notes"]   # $175 / 125.00
+
+
 def test_files_loaded_before_securities_catch_up_once(tmp_path, sure):
     raw, cfg = sl_setup(tmp_path, securities=None)
-    assert sl_loader(tmp_path, raw, cfg, sure).run().created == 3 and not sure.trades
+    assert sl_loader(tmp_path, raw, cfg, sure).run().created == 4 and not sure.trades
     cfg["securities"] = SL_SECURITIES
     first = sl_loader(tmp_path, raw, cfg, sure).run()
-    assert first.files == 1 and first.created == 0 and first.existing == 3 and first.trades == 3
+    assert first.files == 1 and first.created == 0 and first.existing == 4 and first.trades == 3
     assert sl_loader(tmp_path, raw, cfg, sure).run().files == 0
 
 

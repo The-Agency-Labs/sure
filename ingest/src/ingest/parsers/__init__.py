@@ -38,6 +38,7 @@ class TradeLine:
     unit_price: Decimal
     amount: Decimal
     currency: str
+    activity: str = ""
 
 
 @dataclass
