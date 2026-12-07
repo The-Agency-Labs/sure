@@ -1,12 +1,13 @@
 {
   "_notes": [
-    "Recorded 2026-12-06 with `ingest record` (real Chrome). E*TRADE at Work (Morgan Stanley): the newest monthly",
-    "client statement PDF is downloaded from Tax Information > Statements and parsed by parsers/etrade.py.",
-    "Monthly statements: run this bank about once a month (no point running nightly).",
+    "Recorded 2026-12-06 (statements) and 2026-12-07 (benefits download) with `ingest record` (real Chrome). E*TRADE at Work (Morgan Stanley).",
+    "Shares come from Holdings > Download > Download Expanded (ByBenefitType_expanded.xlsx: every ESPP purchase with price paid and",
+    "purchase-date FMV, and dividend reinvestment lots), parsed by parsers/etrade_benefits.py. The newest monthly statement PDF is",
+    "still downloaded for cash dividends and tax withheld only (formats.etrade.statements = cash_only).",
+    "The sign-in form's 'Go To:' dropdown (stockPlan) is left alone: select steps aren't allowed during sign-in; Holdings is clicked after.",
     "Code: 'Send code' texts the phone on file; it goes through the one-time code page. 'Yes, save this device.' is ticked.",
     "Allowlist starts narrow: the first VM run shows which hosts and POSTs sign-in needs. Trading, orders, transfers,",
-    "sales, exercises and withdrawals are blocked.",
-    "The statements list's link names start with an account-type word; matched on 'Account Statement PDF', newest first."
+    "sales, exercises and withdrawals are blocked. Monthly: run once a month."
   ],
   "institution": "etrade",
   "currency": "USD",
@@ -27,29 +28,119 @@
     ]
   },
   "login": [
-    {"action": "goto", "intent": "open the sign-in page", "url": "https://us.etrade.com/etx/pxy/login"},
-    {"action": "fill", "intent": "enter the user ID", "locator": {"role": "textbox", "name": "User ID"}, "secret": "etrade/username"},
-    {"action": "fill", "intent": "enter the password", "locator": {"role": "textbox", "name": "Password"}, "secret": "etrade/password"},
-    {"action": "click", "intent": "submit the sign-in form", "locator": {"css": "[data-test-id=\"submit-button\"]"}},
+    {
+      "action": "goto",
+      "intent": "open the sign-in page",
+      "url": "https://us.etrade.com/etx/pxy/login"
+    },
+    {
+      "action": "fill",
+      "intent": "enter the user ID",
+      "locator": {
+        "role": "textbox",
+        "name": "User ID"
+      },
+      "secret": "etrade/username"
+    },
+    {
+      "action": "fill",
+      "intent": "enter the password",
+      "locator": {
+        "role": "textbox",
+        "name": "Password"
+      },
+      "secret": "etrade/password"
+    },
+    {
+      "action": "click",
+      "intent": "submit the sign-in form",
+      "locator": {
+        "css": "[data-test-id=\"submit-button\"]"
+      }
+    },
     {
       "action": "mfa",
       "intent": "answer the text-message code if asked",
-      "detect": {"role": "button", "name": "Send code"},
-      "request": {"role": "button", "name": "Send code"},
-      "input": {"role": "textbox", "name": "Verification code"},
-      "remember": {"role": "radio", "name": "Yes, save this device."},
-      "submit": {"role": "button", "name": "Submit", "exact": true},
+      "detect": {
+        "role": "button",
+        "name": "Send code"
+      },
+      "request": {
+        "role": "button",
+        "name": "Send code"
+      },
+      "input": {
+        "role": "textbox",
+        "name": "Verification code"
+      },
+      "remember": {
+        "role": "radio",
+        "name": "Yes, save this device."
+      },
+      "submit": {
+        "role": "button",
+        "name": "Submit",
+        "exact": true
+      },
       "timeout_ms": 10000
     },
-    {"action": "expect", "intent": "land on the signed-in site", "locator": {"role": "link", "name": "Tax Information"}}
+    {
+      "action": "expect",
+      "intent": "land on the stock plan site",
+      "locator": {
+        "role": "link",
+        "name": "Holdings"
+      }
+    }
   ],
   "steps": [
-    {"action": "click", "intent": "open Tax Information", "locator": {"role": "link", "name": "Tax Information"}},
-    {"action": "click", "intent": "open Statements", "locator": {"role": "link", "name": "Statements"}},
+    {
+      "action": "click",
+      "intent": "open Holdings",
+      "locator": {
+        "role": "link",
+        "name": "Holdings"
+      }
+    },
+    {
+      "action": "click",
+      "intent": "open the download menu",
+      "locator": {
+        "role": "button",
+        "name": "Download"
+      }
+    },
     {
       "action": "download",
-      "intent": "download the newest monthly statement (PDF)",
-      "locator": {"css": "role=link[name=/Account Statement PDF/] >> nth=0"},
+      "intent": "download the expanded benefits file (all purchases and reinvestments)",
+      "locator": {
+        "role": "menuitem",
+        "name": "Download Expanded"
+      },
+      "save_as": "stockplan__{today}.{ext}"
+    },
+    {
+      "action": "click",
+      "intent": "open Tax Information",
+      "locator": {
+        "role": "link",
+        "name": "Tax Information"
+      }
+    },
+    {
+      "action": "click",
+      "intent": "open Statements",
+      "locator": {
+        "role": "link",
+        "name": "Statements"
+      }
+    },
+    {
+      "action": "download",
+      "intent": "download the newest monthly statement (PDF) for dividends and tax withheld",
+      "locator": {
+        "css": "role=link[name=/Account Statement PDF/] >> nth=0"
+      },
       "save_as": "stockplan__{today}.{ext}"
     }
   ]

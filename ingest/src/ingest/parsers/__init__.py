@@ -39,6 +39,7 @@ class TradeLine:
     amount: Decimal
     currency: str
     activity: str = ""
+    market_price: Decimal | None = None  # e.g. an ESPP purchase's FMV, for gains excluding the discount
 
 
 @dataclass

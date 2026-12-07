@@ -68,7 +68,11 @@ def _period(text: str) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
-def parse_text(text: str, *, account_ref: str, raw_file: str, currency: str = "USD", source: str = "etrade") -> Parsed:
+def parse_text(text: str, *, account_ref: str, raw_file: str, currency: str = "USD", source: str = "etrade",
+               cash_only: bool = False) -> Parsed:
+    """``cash_only``: the shares come from the benefits download (etrade_benefits),
+    so only dividends and tax withheld are taken from the statement; transfers,
+    reinvestments and the holdings check belong to that file."""
     start, end = _period(text)
     lines = [ln.strip() for ln in text.splitlines()]
 
@@ -163,6 +167,9 @@ def parse_text(text: str, *, account_ref: str, raw_file: str, currency: str = "U
         else:
             raise ParseError("a cash flow activity type isn't parsed yet")
 
+    if cash_only:
+        events = [e for e in events if e[3] is None and not e[2].startswith("Dividend reinvested")]
+        holdings = []
     cash = [(d, amt, desc) for d, amt, desc, _ in events if amt is not None]
     records = build_records(cash, account_ref=account_ref, currency=currency, source=source, raw_file=raw_file)
     by_event = iter(records)
@@ -177,6 +184,8 @@ def parse_text(text: str, *, account_ref: str, raw_file: str, currency: str = "U
     return Parsed(records=records, trades=trades, holdings=holdings)
 
 
-def parse(path: Path, *, institution: str = "etrade", currency: str = "USD", **_) -> Parsed:
+def parse(path: Path, *, institution: str = "etrade", currency: str = "USD", statements: str = "full", **_) -> Parsed:
+    if statements not in ("full", "cash_only"):
+        raise ParseError(f"formats.etrade.statements must be 'full' or 'cash_only', not {statements!r}")
     return parse_text(extract_text(path), account_ref=account_ref_from(path), raw_file=str(path),
-                      currency=currency, source=institution)
+                      currency=currency, source=institution, cash_only=statements == "cash_only")

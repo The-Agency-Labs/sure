@@ -47,6 +47,7 @@ PARSERS = {
     "captured_balance": "ingest.parsers.captured_balance",
     "sunlife_web": "ingest.parsers.sunlife_web",
     "etrade_pdf": "ingest.parsers.etrade",
+    "etrade_benefits": "ingest.parsers.etrade_benefits",
 }
 
 DISPLAY_NAMES = {"sunlife": "Sun Life", "etrade": "E*TRADE", "simplii": "Simplii", "amex": "Amex"}
@@ -213,7 +214,8 @@ class Loader:
                 price = (cash / qty).quantize(Decimal("0.0001")) if qty else members[0][0].unit_price
             fund = members[0][0].fund
             note = DISPLAY_NAMES.get(institution, institution.title()) + ": " + fund + " | " + "; ".join(
-                f"{l.activity or side} {l.units} units at ${l.unit_price}" for l, _ in members)
+                f"{l.activity or side} {l.units} units at ${l.unit_price}"
+                + (f" (market value ${l.market_price})" if l.market_price is not None else "") for l, _ in members)
             out.append({
                 "key": f"{institution}:{account_ref}:{date}:{symbol}:{side}", "date": date, "side": side,
                 "qty": qty, "price": price, "currency": members[0][0].currency, "account_ref": account_ref,
