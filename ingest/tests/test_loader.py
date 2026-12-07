@@ -43,7 +43,7 @@ class FakeSure:
                 if self.path.startswith("/api/v1/trades"):
                     acct = self.path.split("account_id=")[1].split("&")[0]
                     mine = [t for t in sure.trades if t["account_id"] == acct]
-                    return self._json(200, {"trades": [{"id": t["id"], "date": t["date"], "qty": t["qty"] if t["type"] == "buy" else "-" + t["qty"],
+                    return self._json(200, {"trades": [{"id": t["id"], "date": t["date"], "qty": t["qty"] if t["type"] == "buy" else "-" + t["qty"], "price": "$" + t["price"],
                                                         "security": {"ticker": (t.get("ticker") or t.get("manual_ticker")).split("|")[0]}} for t in mine],
                                             "pagination": {"page": 1, "per_page": 100, "total_count": len(mine), "total_pages": 1}})
                 self._json(200, {"accounts": ACCOUNTS, "pagination": {"page": 1, "per_page": 100, "total_count": 2, "total_pages": 1}})

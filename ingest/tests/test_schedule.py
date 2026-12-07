@@ -65,3 +65,22 @@ def test_daily_bank_runs_once_a_day(tmp_path):
 def test_bad_lines(line, match):
     with pytest.raises(ScheduleError, match=match):
         parse_list(line)
+
+
+def test_monthly_runs_on_the_day_and_catches_up(tmp_path):
+    from ingest.schedule import parse_list
+    (e,) = parse_list("etrade every=monthly day=31")
+    assert e.last_scheduled(date(2027, 2, 27)) == date(2027, 1, 31)
+    assert e.last_scheduled(date(2027, 2, 28)) == date(2027, 2, 28)   # short month: its last day
+    assert e.last_scheduled(date(2027, 1, 5)) == date(2026, 12, 31)
+    (e,) = parse_list("etrade every=monthly day=8")
+    assert e.is_due(date(2026, 12, 8), None)
+    assert not e.is_due(date(2026, 12, 20), date(2026, 12, 9))
+    assert e.is_due(date(2027, 1, 10), date(2026, 12, 9))              # missed the 8th: next night
+
+
+@pytest.mark.parametrize("line", ["etrade every=monthly", "etrade every=monthly day=0", "etrade every=monthly day=8 offset=2d", "etrade day=8"])
+def test_bad_monthly_lines(line):
+    from ingest.schedule import ScheduleError, parse_list
+    with pytest.raises(ScheduleError):
+        parse_list(line)

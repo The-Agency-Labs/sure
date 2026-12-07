@@ -30,11 +30,13 @@ import importlib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from .parsers import ParseError, Parsed, TradeLine
+from .canonical import Record
+from .parsers import Holding, ParseError, Parsed, TradeLine, parse_money
 from .sure import SureClient
 
 log = logging.getLogger("ingest.loader")
@@ -45,7 +47,10 @@ PARSERS = {
     "sunlife_pdf": "ingest.parsers.sunlife",
     "captured_balance": "ingest.parsers.captured_balance",
     "sunlife_web": "ingest.parsers.sunlife_web",
+    "etrade_pdf": "ingest.parsers.etrade",
 }
+
+DISPLAY_NAMES = {"sunlife": "Sun Life", "etrade": "E*TRADE", "simplii": "Simplii", "amex": "Amex"}
 
 
 @dataclass
@@ -57,6 +62,12 @@ class LoadStats:
     trades: int = 0
     review: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+
+
+def _money(value) -> Decimal:
+    """Sure formats prices as money ("$12.50", "US$12.50", "C$1,234.00")."""
+    digits = re.sub(r"[^\d.,()-]", "", str(value or "0")) or "0"
+    return parse_money(digits) or Decimal(0)
 
 
 class Loader:
@@ -202,7 +213,7 @@ class Loader:
                 qty = sum((l.units for l, _ in members), Decimal(0))
                 price = (cash / qty).quantize(Decimal("0.0001")) if qty else members[0][0].unit_price
             fund = members[0][0].fund
-            note = "Sun Life: " + fund + " | " + "; ".join(
+            note = DISPLAY_NAMES.get(institution, institution.title()) + ": " + fund + " | " + "; ".join(
                 f"{l.activity or side} {l.units} units at ${l.unit_price}" for l, _ in members)
             out.append({
                 "key": f"{institution}:{account_ref}:{date}:{symbol}:{side}", "date": date, "side": side,
@@ -237,6 +248,41 @@ class Loader:
             self.trade_ledger[t["key"]] = {"id": trade_id, "qty": str(t["qty"]), "price": str(t["price"])}
             self._save_trades()
         return created, existing
+
+    def reconcile_holdings(self, institution: str, parsed: Parsed) -> str | None:
+        """Make Sure's share count match each statement holding. The first time
+        a security is seen, the shares not explained by its trades go in once as
+        an opening position (cash in + buy at the statement's cost, dated the
+        period start). After that a mismatch is reported, never auto-fixed."""
+        for h in parsed.holdings:
+            sec = self._security_for(institution, TradeLine("", h.account_ref, h.date, h.fund, h.units, Decimal(0), h.cost, ""))
+            if sec is None:
+                continue
+            symbol = sec.get("ticker") or sec.get("manual_ticker")
+            account_id = self.account_id(institution, h.account_ref)
+            mine = [t for t in self.client.trades(account_id)
+                    if ((t.get("security") or {}).get("ticker") or "").upper() == symbol.split("|")[0].upper()
+                    and str(t.get("date")) <= h.date]
+            held = sum((Decimal(str(t.get("qty") or 0)) for t in mine), Decimal(0))
+            if abs(h.units - held) < Decimal("0.0001"):
+                continue
+            key = f"{institution}:{h.account_ref}:{symbol}:opening"
+            if key in self.trade_ledger:
+                return f"{h.fund}: the statement's share count differs from Sure's (a missed transfer or sale?)"
+            spent = sum((Decimal(str(t.get("qty") or 0)) * _money(t.get("price")) for t in mine), Decimal(0))
+            qty, cost = h.units - held, h.cost - spent
+            if qty <= 0 or cost <= 0:
+                return f"{h.fund}: can't build an opening position (Sure already has more shares or cost than the statement)"
+            price = (cost / qty).quantize(Decimal("0.0001"))
+            rec = Record(h.account_ref, h.period_start, cost.quantize(Decimal("0.01")), h.currency,
+                         f"Opening position: {h.fund} shares held before {h.period_start}", institution, key, "")
+            self.client.post_transaction(rec, account_id)
+            trade_id = self.client.post_trade(account_id, date=h.period_start, side="buy", qty=qty, price=price,
+                                              currency=rec.currency, ticker=sec.get("ticker"), manual_ticker=sec.get("manual_ticker"))
+            self.client.update_trade(trade_id, notes=f"Opening position from the statement ending {h.date} (average cost)")
+            self.trade_ledger[key] = {"id": trade_id, "qty": str(qty), "price": str(price)}
+            self._save_trades()
+        return None
 
     def _save_trades(self) -> None:
         tmp = self.trades_path.with_suffix(".tmp")
@@ -278,6 +324,7 @@ class Loader:
                     existing += not res.created
                 t_created, t_existing = self.post_trades(institution, plan)
                 stats.trades += t_created
+                drift = self.reconcile_holdings(institution, parsed)
                 if parsed.balance:
                     b = parsed.balance
                     self.client.post_valuation(self.account_id(institution, b.account_ref), b.date, b.amount, f"{institution} statement")
@@ -288,6 +335,9 @@ class Loader:
                 continue
             stats.created += created
             stats.existing += existing
+            if drift:
+                self._flag(rel, drift, stats)
+                continue
             self.ledger[rel] = {
                 "status": "loaded",
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),

@@ -236,6 +236,7 @@ fires every night, and `ingest due` decides which banks run:
 ```
 simplii                                          # every night
 sunlife  every=14d anchor=YYYY-MM-DD offset=2d   # every second payday, two days after
+etrade   every=monthly day=8                     # monthly statements: the 8th of each month
 ```
 
 `anchor` is any one payday and `offset` gives contributions time to post. A bank is
@@ -243,6 +244,15 @@ due when its latest scheduled day has no successful run on or after it, so a mis
 run (VM off, a code request) catches up the next night. Success dates live in
 `~/sure/state/last-success/`. To check a schedule:
 `~/sure/repo/ingest/deploy/ingest/ingest.sh due --today 2026-12-01`.
+
+### Stock plan statements (E*TRADE at Work)
+
+`parsers/etrade.py` reads the monthly client statement PDF: share transfers in from
+the stock plan become a cash record plus a buy at the value on the day, and the
+holdings row is checked against Sure. The first statement adds the shares already
+held as one opening position (at the statement's cost, dated the period start);
+after that a share count that doesn't match goes to review. Dividends, sales and
+outbound transfers aren't parsed yet and send the file to review.
 
 ### Pension and other balance-only accounts
 

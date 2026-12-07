@@ -1,0 +1,56 @@
+{
+  "_notes": [
+    "Recorded 2026-12-06 with `ingest record` (real Chrome). E*TRADE at Work (Morgan Stanley): the newest monthly",
+    "client statement PDF is downloaded from Tax Information > Statements and parsed by parsers/etrade.py.",
+    "Monthly statements: run this bank about once a month (no point running nightly).",
+    "Code: 'Send code' texts the phone on file; it goes through the one-time code page. 'Yes, save this device.' is ticked.",
+    "Allowlist starts narrow: the first VM run shows which hosts and POSTs sign-in needs. Trading, orders, transfers,",
+    "sales, exercises and withdrawals are blocked.",
+    "The statements list's link names start with an account-type word; matched on 'Account Statement PDF', newest first."
+  ],
+  "institution": "etrade",
+  "currency": "USD",
+  "allowlist": {
+    "navigation": [
+      "^https://us\\.etrade\\.com/"
+    ],
+    "hosts": [
+      "us.etrade.com",
+      "etrade.com",
+      "etrade.net"
+    ],
+    "post": [
+      "^https://us\\.etrade\\.com/etx/pxy/"
+    ],
+    "block": [
+      "(?i)/(trading|trade|orders?|transfers?|sell|withdraw\\w*|exercise\\w*|disburse\\w*|wire\\w*)(/|$|\\?|#)"
+    ]
+  },
+  "login": [
+    {"action": "goto", "intent": "open the sign-in page", "url": "https://us.etrade.com/etx/pxy/login"},
+    {"action": "fill", "intent": "enter the user ID", "locator": {"role": "textbox", "name": "User ID"}, "secret": "etrade/username"},
+    {"action": "fill", "intent": "enter the password", "locator": {"role": "textbox", "name": "Password"}, "secret": "etrade/password"},
+    {"action": "click", "intent": "submit the sign-in form", "locator": {"css": "[data-test-id=\"submit-button\"]"}},
+    {
+      "action": "mfa",
+      "intent": "answer the text-message code if asked",
+      "detect": {"role": "button", "name": "Send code"},
+      "request": {"role": "button", "name": "Send code"},
+      "input": {"role": "textbox", "name": "Verification code"},
+      "remember": {"role": "radio", "name": "Yes, save this device."},
+      "submit": {"role": "button", "name": "Submit", "exact": true},
+      "timeout_ms": 10000
+    },
+    {"action": "expect", "intent": "land on the signed-in site", "locator": {"role": "link", "name": "Tax Information"}}
+  ],
+  "steps": [
+    {"action": "click", "intent": "open Tax Information", "locator": {"role": "link", "name": "Tax Information"}},
+    {"action": "click", "intent": "open Statements", "locator": {"role": "link", "name": "Statements"}},
+    {
+      "action": "download",
+      "intent": "download the newest monthly statement (PDF)",
+      "locator": {"css": "role=link[name=/Account Statement PDF/] >> nth=0"},
+      "save_as": "stockplan__{today}.{ext}"
+    }
+  ]
+}

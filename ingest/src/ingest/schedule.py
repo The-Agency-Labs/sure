@@ -4,6 +4,7 @@ banks.list, one bank per line, scraped in this order:
 
     simplii                                      every night (the default)
     sunlife  every=14d anchor=2026-11-13 offset=2d
+    etrade   every=monthly day=8
 
 ``every`` is the cadence in days. ``anchor`` is any one date in the cycle (a
 payday), and ``offset`` is how long after it to run (time for contributions to
@@ -11,12 +12,16 @@ post). A bank is due when its most recent scheduled day has no successful run
 on or after it, so a missed run (VM off, a code request) is caught up the next
 night instead of waiting a whole cycle.
 
+``every=monthly day=N`` runs on day N of each calendar month (the last day in
+shorter months), for monthly statements: a day count would drift.
+
 Success dates are one file per bank in the state directory, written by
 nightly.sh after a scrape succeeds.
 """
 
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -33,9 +38,18 @@ class Entry:
     every_days: int = 1
     anchor: date | None = None
     offset_days: int = 0
+    monthly_day: int | None = None
 
     def last_scheduled(self, today: date) -> date | None:
         """The most recent scheduled day on or before ``today``, or None if the first is still ahead."""
+        if self.monthly_day:
+            def on(y: int, m: int) -> date:
+                return date(y, m, min(self.monthly_day, calendar.monthrange(y, m)[1]))
+            this = on(today.year, today.month)
+            if today >= this:
+                return this
+            y, m = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
+            return on(y, m)
         if self.every_days == 1:
             return today
         first = self.anchor + timedelta(days=self.offset_days)
@@ -67,9 +81,16 @@ def parse_list(text: str) -> list[Entry]:
         kv = {}
         for opt in opts:
             key, sep, value = opt.partition("=")
-            if not sep or key not in ("every", "anchor", "offset"):
-                raise ScheduleError(f"line {n}: unknown option {opt!r} (every=, anchor=, offset=)")
+            if not sep or key not in ("every", "anchor", "offset", "day"):
+                raise ScheduleError(f"line {n}: unknown option {opt!r} (every=, anchor=, offset=, day=)")
             kv[key] = value
+        if kv.get("every") == "monthly":
+            if set(kv) != {"every", "day"} or not re.fullmatch(r"([1-9]|[12]\d|3[01])", kv["day"]):
+                raise ScheduleError(f"line {n}: every=monthly takes only day=1..31")
+            entries.append(Entry(bank, monthly_day=int(kv["day"])))
+            continue
+        if "day" in kv:
+            raise ScheduleError(f"line {n}: day= only goes with every=monthly")
         every = _days(kv.get("every", "1"), "every")
         offset = _days(kv.get("offset", "0"), "offset")
         anchor = None

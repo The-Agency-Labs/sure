@@ -42,12 +42,27 @@ class TradeLine:
 
 
 @dataclass
+class Holding:
+    """A statement's position at period end: `units` of `fund` costing `cost`
+    in total. `period_start` dates a one-time opening position."""
+
+    account_ref: str
+    date: str
+    fund: str
+    units: Decimal
+    cost: Decimal
+    period_start: str
+    currency: str = "USD"
+
+
+@dataclass
 class Parsed:
     records: list[Record] = field(default_factory=list)
     opening: Decimal | None = None
     closing: Decimal | None = None
     balance: BalanceUpdate | None = None
     trades: list[TradeLine] = field(default_factory=list)
+    holdings: list[Holding] = field(default_factory=list)
 
 
 def account_ref_from(path: Path) -> str:
