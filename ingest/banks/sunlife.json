@@ -117,9 +117,11 @@
       "action": "dismiss",
       "intent": "close the ad pop-up without answering it",
       "locator": {
-        "text": "Not now",
+        "role": "button",
+        "name": "Close",
         "exact": true
-      }
+      },
+      "timeout_ms": 12000
     },
     {
       "action": "click",
