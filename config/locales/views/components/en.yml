@@ -97,9 +97,7 @@ en:
           total_gains: Total gains
         total_return:
           title: Total return
-          basis: All time, against what you paid
-          market_cost_title: Gain over tax cost
-          market_cost_basis: Against market value on each purchase date (excludes the purchase discount, which is taxed as income)
+          market_cost_title: Return excl. discount
         views:
           cash: Cash
           gains: Gains / ROI

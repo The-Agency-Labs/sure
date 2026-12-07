@@ -104,12 +104,10 @@
         <div class="px-4 mb-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
           <%= render "accounts/summary_card", title: t("UI.account.chart.total_return.title"), content: capture { %>
             <%= render "shared/trend_change", trend: total_return.trend %>
-            <span class="block text-xs text-secondary mt-1"><%= t("UI.account.chart.total_return.basis") %></span>
           <% } %>
           <% if total_return.market_cost_trend %>
             <%= render "accounts/summary_card", title: t("UI.account.chart.total_return.market_cost_title"), content: capture { %>
               <%= render "shared/trend_change", trend: total_return.market_cost_trend %>
-              <span class="block text-xs text-secondary mt-1"><%= t("UI.account.chart.total_return.market_cost_basis") %></span>
             <% } %>
           <% end %>
         </div>
