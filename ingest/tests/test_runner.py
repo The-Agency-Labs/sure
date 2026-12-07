@@ -90,7 +90,7 @@ def test_transfer_link_is_blocked_and_stops_the_run(tmp_path):
     assert not result.ok
     assert "UnexpectedPage" in result.error
     assert bank.hits["GET /transfer"] == 0
-    assert any(pattern == "/transfer" and reason == "blocked pattern" for pattern, reason in result.aborted_requests)
+    assert any(pattern == "/transfer" and reason.startswith("blocked pattern") for pattern, reason in result.aborted_requests)
     assert notifier.sent == [("Finance sync stopped: fakebank needs attention.", None)]
     assert result.downloads == []
 

@@ -240,12 +240,17 @@ class Allowlist:
     hosts:      hosts that may serve GET subresources (scripts, images, XHR).
     post:       regexes a non-GET request must match (login form, export).
     block:      regexes that are always aborted, checked first, case-insensitive.
+    exempt:     narrow exceptions to `block` for non-GET, non-navigation requests
+                (a content call whose URL happens to contain a money word). Each
+                must be anchored at ^https:// and the request must still match
+                `post`. Reviewed by hand: an exemption weakens the money guard.
     """
 
     navigation: tuple[str, ...]
     hosts: tuple[str, ...]
     post: tuple[str, ...]
     block: tuple[str, ...]
+    exempt: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, data: dict[str, Any]) -> "Allowlist":
@@ -254,9 +259,13 @@ class Allowlist:
             hosts=tuple(data.get("hosts", [])),
             post=tuple(data.get("post", [])),
             block=tuple(data.get("block", [])) + DEFAULT_BLOCK,
+            exempt=tuple(data.get("exempt", [])),
         )
-        for pattern in out.navigation + out.post + out.block:
+        for pattern in out.navigation + out.post + out.block + out.exempt:
             re.compile(pattern)
+        for pattern in out.exempt:
+            if not pattern.startswith("^https://"):
+                raise ScriptError(f"exempt patterns must start with ^https:// : {pattern}")
         if not out.navigation:
             raise ScriptError("allowlist needs at least one navigation pattern")
         return out
@@ -267,20 +276,34 @@ class Allowlist:
             "hosts": list(self.hosts),
             "post": list(self.post),
             "block": [b for b in self.block if b not in DEFAULT_BLOCK],
+            **({"exempt": list(self.exempt)} if self.exempt else {}),
         }
 
     def is_blocked(self, url: str) -> bool:
-        # Also check with camelCase split into words, so "emtTransfer" or
-        # "addPayee" hit the whole-word money patterns.
+        return self.blocked_by(url) is not None
+
+    def blocked_by(self, url: str) -> str | None:
+        """The block pattern the URL matches, or None. Also checks with camelCase
+        split into words, so "emtTransfer" or "addPayee" hit the whole-word
+        money patterns."""
         split = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", url)
-        return any(re.search(p, u, re.IGNORECASE) for p in self.block for u in (url, split))
+        for p in self.block:
+            for u in (url, split):
+                m = re.search(p, u, re.IGNORECASE)
+                if m:
+                    # The matched money word only (what the pattern names), never the URL.
+                    return m.group(0).lower()[:30]
+        return None
 
     def decide(self, url: str, method: str, is_navigation: bool) -> str:
         """Return 'allow' or the reason the request is aborted."""
         from urllib.parse import urlsplit
 
-        if self.is_blocked(url):
-            return "blocked pattern"
+        hit = self.blocked_by(url)
+        if hit is not None:
+            exempt = method != "GET" and not is_navigation and any(re.search(p, url) for p in self.exempt)
+            if not exempt:
+                return f"blocked pattern ({hit})"
         if url.startswith(("data:", "blob:")):
             return "allow"
         if is_navigation:

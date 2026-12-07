@@ -26,10 +26,21 @@
       "^https://services\\.sunlife\\.com/api/(aiz)?gateway/",
       "^https://www\\.sunnet\\.sunlife\\.com/(?!public/|signin/|mysunlife/)[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){4}$"
     ],
+    "exempt": [
+      "^https://services\\.sunlife\\.com/api/aizgateway/[^/?#]+/[^/?#]+/client/content/grs/journey/[^/?#]+(\\?[^#]*)?$"
+    ],
     "block": [
       "(?i)(fund-?switch|rebalanc|investment-?(change|instruction)|contribution-?change|withdraw|transfer|beneficiar)"
     ]
   },
+  "overlays": [
+    {
+      "intent": "close an ad pop-up (they vary and load late) without answering it",
+      "locator": {
+        "css": "role=dialog >> role=button[name=/^(close|fermer)$/i]"
+      }
+    }
+  ],
   "login": [
     {
       "action": "goto",
