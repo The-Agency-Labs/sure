@@ -78,6 +78,11 @@ class RunConfig:
     mfa_detect_ms: int = 8_000
     mfa_timeout_s: float = 300
     failure_screenshots: bool = True
+    # Debugging a script against the real site: when a step fails, keep the
+    # signed-in browser open this long (seconds, renewed by every command)
+    # and take commands from hold_dir instead of ending the run. 0 = off.
+    hold_s: float = 0
+    hold_dir: Path | None = None
     # Act at a person's pace: type key by key with uneven gaps, move the mouse
     # to a button before clicking it, and pause between steps. Anti-bot checks
     # score instant form fills. Tests turn it off for speed.
@@ -213,6 +218,8 @@ class Runner:
         self._used_secrets: list[str] = []
         self._blocked_navigation: str | None = None
         self._extra_pages = 0
+        self._failed_at: tuple[str, int] = ("login", 0)
+        self._overlay_locators: list = []
         self._accounts: list[tuple[str, str]] | None = None  # (label, account_ref), for_each_account only
         self._account = 0
 
@@ -529,12 +536,18 @@ class Runner:
                 page.on("response", lambda r: r.request.method == "POST" and log.info("POST %s %s%s", r.status, urlsplit(r.url).hostname or "", url_pattern(r.url)))
                 context.on("page", self._on_new_page)
                 self._watch_overlays(page)
-                if not self._run_phase(page, "login", self.script.login, result):
-                    return result
+                start = 0
+                while not self._run_phase(page, "login", self.script.login, result, start):
+                    start = self._hold(page, result)
+                    if start is None:
+                        return result
                 self._account = 0
                 while True:
-                    if not self._run_phase(page, "steps", self.script.steps, result):
-                        return result
+                    start = 0
+                    while not self._run_phase(page, "steps", self.script.steps, result, start):
+                        start = self._hold(page, result)
+                        if start is None:
+                            return result
                     if self.script.for_each_account is None or self._account + 1 >= len(self._accounts or ()):
                         break
                     self._account += 1
@@ -571,6 +584,105 @@ class Runner:
         # Chrome's own default context: the profile on disk, its real window size.
         return browser.contexts[0]
 
+    # -- hold: keep a failed run's session for debugging ------------------------
+
+    def _hold(self, page, result: RunResult) -> int | None:
+        """After a failed step, keep the signed-in browser and take commands from
+        `hold_dir/command.json` (written on the host, read once, then deleted):
+
+          {"try": [step, ...]}   run these steps on the live page without moving
+                                 the script on; outcome in result.json
+          {"resume": true}       reload the bank script from disk and carry on
+                                 from the failed step ("from": n to pick another)
+          {"stop": true}         end the run
+
+        Returns the step index to resume from, or None to end the run. Every
+        request still goes through the allowlist and the money-path block list.
+        Results hold structure only: step outcome, target state, URL shape,
+        error with page markup stripped, and the scrubbed snapshot."""
+        cfg = self.config
+        if not cfg.hold_s or cfg.hold_dir is None:
+            return None
+        phase, failed = self._failed_at
+        hold = cfg.hold_dir
+        hold.mkdir(parents=True, exist_ok=True)
+        os.chmod(hold, 0o770)
+        command, out = hold / "command.json", hold / "result.json"
+        command.unlink(missing_ok=True)
+        log.warning("holding the session at %s step %d for up to %ds: commands in %s", phase, failed, cfg.hold_s, command)
+        deadline = time.monotonic() + cfg.hold_s
+        while time.monotonic() < deadline:
+            if not command.exists():
+                page.wait_for_timeout(1_000)  # keeps Playwright's event loop (routes, handlers) running
+                continue
+            try:
+                cmd = json.loads(command.read_text())
+            except (OSError, ValueError) as exc:
+                cmd = {"bad": type(exc).__name__}
+            finally:
+                command.unlink(missing_ok=True)
+            deadline = time.monotonic() + cfg.hold_s
+            if cmd.get("stop"):
+                log.info("hold: stopped")
+                return None
+            if cmd.get("resume"):
+                self._reload_script(page)
+                start = int(cmd.get("from", failed))
+                log.info("hold: resuming %s at step %d", phase, start)
+                result.error = None
+                result.failure_bundle = None
+                return start
+            reply = self._try_steps(page, cmd["try"], result) if "try" in cmd else {"error": f"unknown command {sorted(cmd)}"}
+            tmp = hold / ".result.tmp"
+            tmp.write_text(json.dumps(reply, indent=2, ensure_ascii=False))
+            tmp.replace(out)  # atomic: hold.sh never reads half a file
+        log.info("hold: no command for %ds, ending the run", cfg.hold_s)
+        return None
+
+    def _try_steps(self, page, raw_steps, result: RunResult) -> dict:
+        outcomes = []
+        for raw in raw_steps:
+            try:
+                step = Step.parse(raw)
+            except Exception as exc:  # noqa: BLE001
+                outcomes.append({"step": raw, "ok": False, "error": f"bad step: {exc}"})
+                break
+            log.info("hold: try %s", step.intent)
+            entry: dict = {"step": step.to_dict()}
+            try:
+                self._run_step(page, step, result)
+                entry["ok"] = True
+            except Exception as exc:  # noqa: BLE001
+                entry.update(ok=False, error_type=type(exc).__name__, error=self._plain_error(exc))
+            if step.locator is not None:
+                entry["target"] = self._target_state(page, step)
+            outcomes.append(entry)
+            if not entry["ok"]:
+                break
+        try:
+            snapshot = scrub_snapshot(page.locator("body").aria_snapshot(timeout=5_000))
+        except PlaywrightError as exc:
+            snapshot = f"(snapshot unavailable: {type(exc).__name__})"
+        return {"page": url_pattern(page.url), "host": urlsplit(page.url).hostname or "", "steps": outcomes, "snapshot": snapshot}
+
+    def _plain_error(self, exc: Exception) -> str:
+        """Error text without page content: secrets redacted, markup reduced to
+        bare tag names, text between tags dropped, digit runs masked."""
+        text = self._redact(str(exc))
+        text = re.sub(r"<(/?[\w-]+)[^>]*>", r"<\1>", text)
+        text = re.sub(r">[^<]+<", ">…<", text)
+        text = re.sub(r"\d{3,}", "#", text)
+        return "\n".join(line[:200] for line in text.splitlines()[:12])
+
+    def _reload_script(self, page) -> None:
+        if self.script.path is None:
+            return
+        for loc in self._overlay_locators:
+            page.remove_locator_handler(loc)
+        self.script = Script.load(self.script.path)
+        self._watch_overlays(page)
+        log.info("hold: reloaded %s", self.script.path.name)
+
     def _watch_overlays(self, page) -> None:
         """Before every action, click away any of the script's overlays that is
         showing. Ads can appear seconds after a page loads, so a one-off dismiss
@@ -580,7 +692,9 @@ class Runner:
             def handle(loc, overlay=overlay):
                 log.info("closing overlay: %s", overlay.intent)
                 loc.first.click(timeout=5_000)
-            page.add_locator_handler(overlay.locator.resolve(page), handle)
+            loc = overlay.locator.resolve(page)
+            page.add_locator_handler(loc, handle)
+            self._overlay_locators.append(loc)
 
     def _target_state(self, page, step: Step) -> dict:
         """What the failed step's locator found when the run stopped: how many
@@ -650,14 +764,17 @@ class Runner:
             page.keyboard.type(ch)
             page.wait_for_timeout(random.randint(60, 190) if random.random() > 0.08 else random.randint(250, 500))
 
-    def _run_phase(self, page, phase: str, steps, result: RunResult) -> bool:
+    def _run_phase(self, page, phase: str, steps, result: RunResult, start: int = 0) -> bool:
         for i, step in enumerate(steps):
-            if i:
+            if i < start:
+                continue
+            if i > start:
                 self._pause(page, 500, 1600)
             log.info("[%s %d] %s", phase, i, step.intent)
             try:
                 self._run_step(page, step, result)
             except Exception as exc:  # noqa: BLE001 - every failure stops the run
+                self._failed_at = (phase, i)
                 result.error = f"{phase} step {i} ({step.intent}): {type(exc).__name__}"
                 result.failure_bundle = self._bundle(page, phase, i, step, exc)
                 log.error("stopped: %s; bundle at %s", result.error, result.failure_bundle)

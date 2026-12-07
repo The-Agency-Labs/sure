@@ -517,3 +517,54 @@ def test_overlays_round_trip_and_reject_extra_keys():
     assert Overlay.parse(o).to_dict() == o
     with pytest.raises(ScriptError):
         Overlay.parse({**o, "key": "Escape"})
+
+
+def test_hold_keeps_the_session_for_try_and_resume(tmp_path):
+    """A failed step holds the signed-in browser: a `try` runs a step on the live
+    page without moving on, and `resume` reloads the fixed script and finishes
+    the run from the failed step, with no second sign-in."""
+    import dataclasses
+    import threading
+    import time as _time
+
+    with fakebank.FakeBank(download_label="Export activity") as bank:
+        data = fakebank.script_dict(bank.url)
+        path = tmp_path / "fakebank.json"
+        path.write_text(json.dumps(data))
+        runner, _ = make_runner(tmp_path, data)
+        hold = tmp_path / "hold"
+        runner.config = dataclasses.replace(runner.config, hold_s=30, hold_dir=hold)
+        runner.script = Script.load(path)
+        seen: dict = {}
+
+        def operator():
+            command, out = hold / "command.json", hold / "result.json"
+            while not hold.exists():
+                _time.sleep(0.1)
+            command.write_text(json.dumps({"try": [{"action": "wait", "intent": "find the renamed button", "locator": {"role": "button", "name": "Export activity"}}]}))
+            while not out.exists():
+                _time.sleep(0.1)
+            seen["try"] = json.loads(out.read_text())
+            data["steps"][1]["locator"]["name"] = "Export activity"
+            path.write_text(json.dumps(data))
+            command.write_text(json.dumps({"resume": True}))
+
+        t = threading.Thread(target=operator, daemon=True)
+        t.start()
+        result = runner.run()
+        t.join(5)
+
+    assert result.ok, result.error
+    assert len(result.downloads) == 1
+    assert bank.hits["POST /login"] == 1  # one sign-in for the whole session
+    tried = seen["try"]
+    assert tried["page"] == "/accounts" and tried["steps"][0]["ok"] is True
+    assert tried["steps"][0]["target"]["count"] == 1
+    assert fakebank.USERNAME not in json.dumps(tried) and "Jane" not in json.dumps(tried)
+
+
+def test_hold_off_by_default_ends_the_run(tmp_path):
+    with fakebank.FakeBank(download_label="Export activity") as bank:
+        runner, _ = make_runner(tmp_path, fakebank.script_dict(bank.url))
+        result = runner.run()
+    assert not result.ok and not (tmp_path / "hold").exists()

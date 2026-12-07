@@ -295,6 +295,26 @@ Repeat for the other banks. If a bank's CSV isn't Simplii's shape, add a
 `mapped_csv` entry in `formats`, or a new parser in `parsers/` registered in
 `loader.PARSERS`.
 
+## Debugging a script against the real site: hold
+
+Each run signs in from scratch, so fixing one step at a time costs a sign-in
+(and often a code) per fix. Instead, run once with `--hold`: when a step fails,
+the signed-in browser stays open and takes commands.
+
+```sh
+systemd-run --unit=ingest-scrape-<bank> --collect ~/sure/repo/ingest/deploy/ingest/scrape.sh <bank> --code-form --hold 20
+~/sure/repo/ingest/deploy/ingest/hold.sh <bank> try '{"action": "click", "intent": "...", "locator": {...}}'
+~/sure/repo/ingest/deploy/ingest/hold.sh <bank> resume     # after fixing banks/<bank>.json (git pull)
+~/sure/repo/ingest/deploy/ingest/hold.sh <bank> stop
+```
+
+`try` runs steps on the live page without moving the script on and prints
+each step's outcome, the target's state, the URL shape and the scrubbed
+snapshot. `resume` reloads the script and carries on from the failed step.
+The allowlist and the money-path block list apply to everything. The run ends
+after the given minutes without a command. The bank may still sign you out
+when idle.
+
 ## When a script breaks: repair
 
 A failed step leaves `~/sure/state/bundles/<bank>-<time>/bundle.json` (plus

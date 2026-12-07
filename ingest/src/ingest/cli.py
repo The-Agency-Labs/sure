@@ -108,6 +108,8 @@ def cmd_scrape(args, cfg) -> int:
         timezone_id=os.environ.get("INGEST_TIMEZONE") or browser.get("timezone"),
         mfa_timeout_s=mfa.get("timeout_s", 300),
         full_history=args.full_history,
+        hold_s=args.hold * 60,
+        hold_dir=p["bundles"] / f".hold-{args.bank}",
     )
     log.info("%s: %s history", args.bank, "full" if args.full_history else "recent")
     note = notifier(cfg)
@@ -274,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("bank")
     s.add_argument("--interactive", action="store_true", help="started by hand: ask for any verification code in the terminal")
     s.add_argument("--full-history", action="store_true", help="fetch all the history the bank offers (first run, catch-up), not just its latest window")
+    s.add_argument("--hold", type=float, default=0, metavar="MINUTES", help="debugging: when a step fails, keep the signed-in browser open and take commands from <bundles>/.hold-<bank>/command.json (deploy/ingest/hold.sh) (try steps, resume, stop); ends after MINUTES without a command")
     s.add_argument("--code-form", action="store_true", help="ask for any verification code on the one-time web page (mfa.public_base), even if mfa.unattended is \"stop\"")
     s.set_defaults(fn=cmd_scrape)
 
