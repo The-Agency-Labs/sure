@@ -192,14 +192,14 @@ class Api::V1::TradesController < Api::V1::BaseController
       params.require(:trade).permit(
         :account_id, :date, :qty, :price, :currency,
         :security_id, :ticker, :manual_ticker, :investment_activity_label,
-        :fee, :type, :amount, :transfer_account_id
+        :fee, :type, :amount, :transfer_account_id, :market_price
       )
     end
 
     def trade_update_params
       params.require(:trade).permit(
         :name, :date, :amount, :currency, :notes, :nature, :type,
-        :qty, :price, :investment_activity_label
+        :qty, :price, :investment_activity_label, :market_price
       )
     end
 
@@ -217,6 +217,7 @@ class Api::V1::TradesController < Api::V1::BaseController
           investment_activity_label: flat[:investment_activity_label]
         }.compact_blank
       }.compact
+      entry_params[:entryable_attributes][:market_price] = flat[:market_price].presence if flat.key?("market_price")
 
       type_or_nature = flat[:type].presence || flat[:nature].presence
       return entry_params unless flat.key?(:qty) || flat.key?(:price) || type_or_nature
@@ -412,7 +413,27 @@ class Api::V1::TradesController < Api::V1::BaseController
         end
         attrs[:investment_activity_label] = label
       end
+      if trade_params.key?(:market_price)
+        unless Trade::CreateForm::SECURITY_TRADE_LABELS.key?(type)
+          render_validation_error("market_price is only for security trades", [ "market_price applies to buy and sell trades" ])
+          return {}
+        end
+        return {} unless valid_market_price?(trade_params[:market_price])
+
+        attrs[:market_price] = trade_params[:market_price].presence
+      end
       attrs
+    end
+
+    # A positive number, or blank to clear it.
+    def valid_market_price?(value)
+      return true if value.blank?
+
+      parsed = BigDecimal(value.to_s, exception: false)
+      return true if parsed&.positive?
+
+      render_validation_error("Invalid market_price", [ "market_price must be a positive number" ])
+      false
     end
 
     def trade_from_created_model(model)
@@ -428,6 +449,7 @@ class Api::V1::TradesController < Api::V1::BaseController
         render_validation_error("Invalid nature", [ "nature must be one of: #{UPDATE_NATURES.join(", ")}" ])
         return false
       end
+      return false if trade_update_params.key?(:market_price) && !valid_market_price?(trade_update_params[:market_price])
 
       type = trade_update_params[:type].to_s.downcase
       label = trade_update_params[:investment_activity_label]

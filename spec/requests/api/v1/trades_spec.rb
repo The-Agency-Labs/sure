@@ -201,6 +201,7 @@ RSpec.describe 'API V1 Trades', type: :request do
               date: { type: :string, format: :date, description: 'Trade date (required)' },
               qty: { type: :number, description: 'Quantity (required for buy/sell/sweep_in/sweep_out/reinvestment)' },
               price: { type: :number, description: 'Price (required for buy/sell/sweep_in/sweep_out/reinvestment)' },
+              market_price: { type: :number, nullable: true, description: 'Market value per share on the trade date when it differs from the price paid (e.g. a discounted employee share purchase). Security trades only; blank clears it.' },
               amount: {
                 type: :number,
                 description: 'Amount (required for dividend, deposit, withdrawal, interest, fee)'
@@ -606,6 +607,7 @@ RSpec.describe 'API V1 Trades', type: :request do
               date: { type: :string, format: :date },
               qty: { type: :number, description: 'Positive quantity. Sending qty, price, type or nature recomputes the entry amount as signed qty * price + fee, where qty is negative on a sell; what the request leaves out is taken from the trade.' },
               price: { type: :number, description: 'Positive price per unit' },
+              market_price: { type: :number, nullable: true, description: 'Market value per share on the trade date; blank clears it' },
               type: { type: :string, enum: %w[buy sell sweep_in sweep_out reinvestment], description: 'Side of the trade; takes precedence over nature' },
               nature: { type: :string, enum: %w[inflow outflow], description: 'inflow is a sell, outflow a buy' },
               name: { type: :string },

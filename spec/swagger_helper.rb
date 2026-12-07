@@ -1772,6 +1772,7 @@ RSpec.configure do |config|
               notes: { type: :string, nullable: true },
               qty: { type: :string },
               price: { type: :string },
+              market_price: { type: :string, nullable: true, description: 'Market value per share on the trade date when it differs from the price paid (e.g. a discounted employee share purchase)' },
               investment_activity_label: { type: :string, nullable: true },
               fee: { type: :string, description: 'Fee charged on the trade, formatted like price' },
               fee_decimal: { type: :string, description: 'Fee as the exact stored, unrounded, locale-independent decimal string. A purchase fee adds to the cost and a sale fee comes off the proceeds' },

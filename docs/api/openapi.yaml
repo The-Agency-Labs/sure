@@ -3269,6 +3269,11 @@ components:
           type: string
         price:
           type: string
+        market_price:
+          type: string
+          nullable: true
+          description: Market value per share on the trade date when it differs from
+            the price paid (e.g. a discounted employee share purchase)
         investment_activity_label:
           type: string
           nullable: true
@@ -10635,6 +10640,12 @@ paths:
                     price:
                       type: number
                       description: Price (required for buy/sell/sweep_in/sweep_out/reinvestment)
+                    market_price:
+                      type: number
+                      nullable: true
+                      description: Market value per share on the trade date when it
+                        differs from the price paid (e.g. a discounted employee share
+                        purchase). Security trades only; blank clears it.
                     amount:
                       type: number
                       description: Amount (required for dividend, deposit, withdrawal,

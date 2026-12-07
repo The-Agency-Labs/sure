@@ -90,6 +90,23 @@ class Trade < ApplicationRecord
   validate :exchange_rate_must_be_valid
   validate :lot_source_entry_must_be_a_lot_choice, if: -> { lot_source_entry_id_changed? && lot_source_entry_id }
   before_validation :drop_lot_source_entry, if: -> { lot_source_entry_id && !lot_source_entry_id_changed? && qty && !disposal? }
+  validate :market_price_must_be_valid
+
+  # The security's market value per share on the trade date, when the price paid
+  # differs from it: an employee share purchase plan buys at a discount, and the
+  # discount is taxed as income, so the market value is the tax cost. Stored in
+  # `extra`; Holding#market_cost_trend measures gains against it. Nil when unset.
+  def market_price
+    raw = extra.is_a?(Hash) ? extra["market_price"] : nil
+    return nil if raw.blank?
+
+    value = BigDecimal(raw.to_s, exception: false)
+    value if value&.positive?
+  end
+
+  def market_price=(value)
+    self.extra = (extra || {}).merge("market_price" => value.presence&.to_s).compact
+  end
 
   # Trade types for categorization
   def buy?
@@ -339,6 +356,14 @@ class Trade < ApplicationRecord
         scope.where("(entries.date, entries.created_at) >= (:date, :created_at)",
                     date: entry.date, created_at: Time.current)
       end
+    end
+
+    def market_price_must_be_valid
+      raw = extra.is_a?(Hash) ? extra["market_price"] : nil
+      return if raw.nil?
+
+      value = BigDecimal(raw.to_s, exception: false)
+      errors.add(:market_price, :invalid) unless value&.positive?
     end
 
     def exchange_rate_must_be_valid
