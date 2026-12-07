@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -2426,6 +2426,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_120000) do
     t.index ["security_id", "date", "currency"], name: "index_security_prices_on_security_id_and_date_and_currency", unique: true
   end
 
+  create_table "security_sector_weights", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.date "as_of"
+    t.datetime "created_at", null: false
+    t.string "sector", null: false
+    t.uuid "security_id", null: false
+    t.string "source"
+    t.datetime "updated_at", null: false
+    t.decimal "weight", precision: 9, scale: 6, null: false
+    t.index ["security_id", "sector"], name: "index_security_sector_weights_on_security_id_and_sector", unique: true
+    t.index ["security_id"], name: "index_security_sector_weights_on_security_id"
+    t.check_constraint "weight >= 0::numeric AND weight <> 'NaN'::numeric", name: "chk_security_sector_weights_weight_nonnegative"
+  end
+
   create_table "security_splits", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.datetime "created_at", null: false
     t.integer "denominator", null: false
@@ -3339,6 +3352,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_120000) do
   add_foreign_key "rules", "rule_groups", on_delete: :nullify
   add_foreign_key "security_audit_logs", "users", on_delete: :nullify
   add_foreign_key "security_prices", "securities"
+  add_foreign_key "security_sector_weights", "securities"
   add_foreign_key "security_splits", "securities", on_delete: :cascade
   add_foreign_key "sessions", "impersonation_sessions", column: "active_impersonator_session_id", on_delete: :nullify
   add_foreign_key "sessions", "users"
