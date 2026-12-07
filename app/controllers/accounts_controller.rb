@@ -192,6 +192,9 @@ class AccountsController < ApplicationController
             item.sync_later
           end
         end
+      elsif @account.supports_trades?
+        # Fetch today's prices first (whatever the time); the job then syncs.
+        LivePricesJob.perform_later([ @account.id ])
       else
         # Manual accounts just need balance materialization
         @account.sync_later

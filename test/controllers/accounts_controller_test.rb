@@ -1038,6 +1038,14 @@ class AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to account_url(@account)
   end
 
+  test "refreshing an investment account fetches today's prices before syncing" do
+    account = accounts(:investment)
+    assert_enqueued_with(job: LivePricesJob, args: [ [ account.id ] ]) do
+      post sync_account_url(account)
+    end
+    assert_redirected_to account_url(account)
+  end
+
   test "should get sparkline" do
     get sparkline_account_url(@account)
     assert_response :success
