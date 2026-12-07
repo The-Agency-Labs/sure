@@ -18,7 +18,10 @@
       "www.sunlife.ca",
       "www.sunnet.sunlife.com"
     ],
-    "post": [],
+    "post": [
+   "^https://www\\.sunnet\\.sunlife\\.com/public/transmit/mfa/api/[A-Za-z0-9_.-]+/auth/",
+   "^https://www\\.sunnet\\.sunlife\\.com/(?!public/|signin/|mysunlife/)[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){4}$"
+  ],
     "block": [
       "(?i)(fund-?switch|rebalanc|investment-?(change|instruction)|contribution-?change|withdraw|transfer|beneficiar)"
     ]
