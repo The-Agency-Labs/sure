@@ -79,7 +79,7 @@ class IncomeStatement::DailyExpenseTotalsTest < ActiveSupport::TestCase
     create_transaction(account: @checking, amount: 100, date: Date.current, category: food)
     create_transaction(account: @checking, amount: 50, date: Date.current, category: food)
     create_transaction(account: @checking, amount: 25, date: Date.current)
-    create_transaction(account: @checking, amount: -500, date: Date.current, category: food) # income
+    create_transaction(account: @checking, amount: -500, date: Date.current, category: @family.categories.create!(name: "Income")) # income
 
     rows = IncomeStatement::DailyExpenseTotals.new(
       @family,

@@ -1058,7 +1058,7 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     groceries = @family.categories.create!(name: "Spending Filter Groceries", parent: food)
     rent = @family.categories.create!(name: "Spending Filter Rent")
     unused = @family.categories.create!(name: "Spending Filter Unused")
-    salary = @family.categories.create!(name: "Spending Filter Salary")
+    salary = @family.categories.create!(name: "Spending Filter Salary", counts_as_income: true)
 
     create_transaction(account: account, name: "Groceries", amount: 40, date: selected_month, category: groceries)
     create_transaction(account: account, name: "Rent before", amount: 500, date: previous_month, category: rent)

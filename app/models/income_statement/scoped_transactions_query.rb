@@ -11,13 +11,36 @@
 module IncomeStatement::ScopedTransactionsQuery
   private
     # Contributions and loan payments are cash outflows whatever their
-    # sign, so they classify as expense; other negative amounts classify as
-    # income. A family that does not count investing as spending gets its
+    # sign, so they classify as expense. Money coming in is income only when
+    # it counts as income (see counts_as_income_sql); otherwise it is a refund
+    # and classifies as expense, where its negative amount nets against that
+    # category's spending. A family that does not count investing as spending gets its
     # contributions classified as 'investment' instead, which keeps them out
     # of income and expense totals while still letting callers sum them.
     def classification_sql(t)
       contribution = @family.investment_contributions_as_spending? ? "expense" : "investment"
-      "CASE WHEN #{t}.kind = 'investment_contribution' THEN '#{contribution}' WHEN #{t}.kind = 'loan_payment' THEN 'expense' WHEN ae.amount < 0 THEN 'income' ELSE 'expense' END"
+      "CASE WHEN #{t}.kind = 'investment_contribution' THEN '#{contribution}' WHEN #{t}.kind = 'loan_payment' THEN 'expense' WHEN ae.amount < 0 AND (#{counts_as_income_sql(t)}) THEN 'income' ELSE 'expense' END"
+    end
+
+    # An inflow is income when its category (or the category's parent) is
+    # marked as income, or when it has no category and is not on a credit
+    # card: a credit on a card is a refund or reversal, never income.
+    def counts_as_income_sql(t)
+      <<~SQL.squish
+        (#{t}.category_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM accounts inc_a WHERE inc_a.id = ae.account_id AND inc_a.accountable_type = 'CreditCard'))
+        OR EXISTS (
+          SELECT 1 FROM categories inc_c LEFT JOIN categories inc_p ON inc_p.id = inc_c.parent_id
+          WHERE inc_c.id = #{t}.category_id AND (inc_c.counts_as_income OR inc_p.counts_as_income IS TRUE)
+        )
+      SQL
+    end
+
+    # A group's total for display: income as a positive sum, expense as a
+    # signed sum, so refunds reduce spending rather than adding to it. A
+    # category whose refunds exceed its spending totals below zero.
+    def signed_total_sql(t)
+      "CASE WHEN #{classification_sql(t)} = 'income' THEN -SUM(#{converted_amount_sql(t)}) ELSE SUM(#{converted_amount_sql(t)}) END"
     end
 
     # Entry amount converted to the family currency at the day's exchange

@@ -272,4 +272,15 @@ class CategoryTest < ActiveSupport::TestCase
 
     assert_equal [ c ], result.to_a
   end
+
+  test "a new top-level category named Income counts as income, a subcategory inherits it" do
+    family = families(:empty)
+    income = family.categories.create!(name: "income ")
+    bonus = family.categories.create!(name: "Bonus", parent: income)
+    food = family.categories.create!(name: "Food")
+
+    assert income.counts_as_income?
+    assert bonus.counts_as_income_with_parent?
+    assert_not food.counts_as_income_with_parent?
+  end
 end

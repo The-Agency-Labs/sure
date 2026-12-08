@@ -571,6 +571,21 @@ class TransactionTest < ActiveSupport::TestCase
     assert_empty scope.category_from("ai", metadata: { confidence: 0.5 }).pluck(:id)
   end
 
+  test "counts_as_income? is false for card credits and refunds under spending categories" do
+    card = accounts(:credit_card)
+    bank = accounts(:depository)
+    inflow = ->(account, category) do
+      account.entries.create!(name: "In", date: Date.current, amount: -10, currency: account.currency,
+                              entryable: Transaction.new(category: category)).transaction
+    end
+
+    assert inflow.call(bank, nil).counts_as_income?
+    assert inflow.call(bank, categories(:income)).counts_as_income?
+    assert_not inflow.call(bank, categories(:food_and_drink)).counts_as_income?
+    assert_not inflow.call(card, nil).counts_as_income?
+    assert inflow.call(card, categories(:income)).counts_as_income?
+  end
+
   private
     # Whether each SQL form of "is this transaction pending?" says it is.
     def sql_pending_answers(transaction)

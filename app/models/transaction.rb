@@ -29,6 +29,15 @@ class Transaction < ApplicationRecord
 
   after_save :clear_merchant_unlinked_association, if: :merchant_id_previously_changed?
 
+  # Money in that is income rather than a refund. Mirrors
+  # IncomeStatement::ScopedTransactionsQuery#counts_as_income_sql.
+  def counts_as_income?
+    return false unless entry.amount.negative?
+    return category.counts_as_income_with_parent? if category
+
+    !entry.account.accountable_type.eql?("CreditCard")
+  end
+
   # Accessors for exchange_rate stored in extra jsonb field
   def exchange_rate
     extra&.dig("exchange_rate")

@@ -30,6 +30,7 @@ class Category < ApplicationRecord
   validate :parent_in_same_family
 
   before_save :inherit_color_from_parent
+  before_create :default_counts_as_income
 
   # prepend: runs before dependent: :nullify's own before_destroy, so the
   # reassignment (which touches entries to bust report caches) still sees the
@@ -105,6 +106,17 @@ class Category < ApplicationRecord
     /cloth|apparel|fashion|wear/                                   => "shirt",
     /ticket/                                                       => "ticket"
   }.freeze
+
+  # Lower-cased names of the default income category across the shipped
+  # locales. A new top-level category with one of these names starts out
+  # counting as income, so a hand-made "Income" behaves like the default.
+  INCOME_NAMES = %w[income bevétel einkommen entrate gelir ingresos ingressos przychody rendimento revenu дохід доход 收入].push("thu nhập").freeze
+
+  # Money coming in under this category, or under a subcategory of it, is
+  # income. Under any other category it is a refund of that spending.
+  def counts_as_income_with_parent?
+    counts_as_income? || parent&.counts_as_income? || false
+  end
 
   # Category name keys for i18n
   UNCATEGORIZED_NAME_KEY = "models.category.uncategorized"
@@ -231,10 +243,12 @@ class Category < ApplicationRecord
     end
 
     def bootstrap!
+      income_name = I18n.t("models.category.defaults.income")
       default_categories.each do |name, color, icon|
         find_or_create_by!(name: name) do |category|
           category.color = color
           category.lucide_icon = icon
+          category.counts_as_income = name == income_name
         end
       end
     end
@@ -434,6 +448,12 @@ class Category < ApplicationRecord
   end
 
   private
+    def default_counts_as_income
+      return if counts_as_income? || parent_id.present?
+
+      self.counts_as_income = INCOME_NAMES.include?(name.to_s.strip.downcase)
+    end
+
     def reassign_transactions_to_nothing
       Transaction.reassign_category!(transactions, nil)
     end

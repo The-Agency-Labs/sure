@@ -982,4 +982,50 @@ class IncomeStatementTest < ActiveSupport::TestCase
       assert_equal 900.0, income_statement.avg_expense(interval: "month")
       assert_equal 900.0, income_statement.median_expense(interval: "month", category: @groceries_category)
     end
+
+    test "an inflow under a spending category is a refund that reduces that spending" do
+      create_transaction(account: @credit_card_account, amount: -100, category: @groceries_category)
+
+      totals = IncomeStatement.new(@family).totals(date_range: Period.last_30_days.date_range)
+
+      assert_equal 1000, totals.income_money.amount
+      assert_equal 800, totals.expense_money.amount
+    end
+
+    test "an uncategorized credit on a credit card is not income" do
+      create_transaction(account: @credit_card_account, amount: -50, category: nil)
+
+      totals = IncomeStatement.new(@family).totals(date_range: Period.last_30_days.date_range)
+
+      assert_equal 1000, totals.income_money.amount
+      assert_equal 850, totals.expense_money.amount
+    end
+
+    test "an uncategorized inflow on a bank account is still income" do
+      create_transaction(account: @checking_account, amount: -50, category: nil)
+
+      totals = IncomeStatement.new(@family).totals(date_range: Period.last_30_days.date_range)
+
+      assert_equal 1050, totals.income_money.amount
+    end
+
+    test "an inflow under a subcategory of an income category is income" do
+      bonus = @family.categories.create!(name: "Bonus", parent: @income_category)
+      create_transaction(account: @checking_account, amount: -250, category: bonus)
+
+      totals = IncomeStatement.new(@family).totals(date_range: Period.last_30_days.date_range)
+
+      assert_equal 1250, totals.income_money.amount
+    end
+
+    test "a category whose refunds exceed its spending totals below zero" do
+      takeout = @family.categories.create!(name: "Takeout")
+      create_transaction(account: @credit_card_account, amount: 20, category: takeout)
+      create_transaction(account: @credit_card_account, amount: -70, category: takeout)
+
+      total = IncomeStatement.new(@family).expense_totals(period: Period.last_30_days)
+                             .category_totals.find { |ct| ct.category.id == takeout.id }.total
+
+      assert_equal(-50, total)
+    end
 end
