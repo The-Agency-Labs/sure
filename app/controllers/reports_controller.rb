@@ -761,13 +761,16 @@ class ReportsController < ApplicationController
 
       # Helper to process an entry (transaction or trade)
       convert = report_amount_converter(family_currency)
-      process_entry = ->(category, entry, is_trade) do
+      # Income adds its size; expense adds its signed amount, so a refund
+      # (an inflow that is not income) reduces its category's spending.
+      process_entry = ->(category, entry, is_trade, income) do
         # No money moved (e.g. a 0.00 card authorisation): neither income nor expense
         next if entry.amount.zero?
 
-        type = entry.amount > 0 ? "expense" : "income"
+        type = income ? "income" : "expense"
         converted_amount = convert.call(entry)
         next if converted_amount.nil?
+        converted_amount = -converted_amount if !income && entry.amount.negative?
 
         if category.nil?
           # Uncategorized or Other Investments (for trades)
@@ -802,12 +805,12 @@ class ReportsController < ApplicationController
 
       # Process transactions
       transactions.each do |transaction|
-        process_entry.call(transaction.category, transaction.entry, false)
+        process_entry.call(transaction.category, transaction.entry, false, transaction.counts_as_income?)
       end
 
       # Process trades
       trades.each do |trade|
-        process_entry.call(trade.category, trade.entry, true)
+        process_entry.call(trade.category, trade.entry, true, !trade.entry.amount.positive?)
       end
 
       # Convert to array and sort subcategories
@@ -1196,7 +1199,7 @@ class ReportsController < ApplicationController
         .merge(Account.included_in_reports)
         .where(entries: { entryable_type: "Transaction", excluded: false, date: @period.date_range })
         .where.not(kind: Current.family.analytics_excluded_kinds)
-        .includes(entry: :account, category: [])
+        .includes(entry: :account, category: :parent)
       transactions = exclude_tax_advantaged_accounts(transactions)
 
       transactions = apply_transaction_filters(transactions)
@@ -1210,14 +1213,16 @@ class ReportsController < ApplicationController
       transactions.each do |transaction|
         entry = transaction.entry
         next if entry.amount.zero? # neither income nor expense
-        is_expense = entry.amount > 0
-        type = is_expense ? "expense" : "income"
+        income = transaction.counts_as_income?
+        type = income ? "income" : "expense"
         category_name = transaction.category&.name || "Uncategorized"
         month_key = entry.date.beginning_of_month
 
-        # Convert to family currency, leaving out what has no rate
+        # Convert to family currency, leaving out what has no rate; a refund
+        # (an inflow that is not income) is negative spending.
         converted_amount = convert.call(entry)
         next if converted_amount.nil?
+        converted_amount = -converted_amount if !income && entry.amount.negative?
 
         key = [ category_name, type ]
         breakdown[key] ||= { category: category_name, type: type, months: {}, total: 0 }

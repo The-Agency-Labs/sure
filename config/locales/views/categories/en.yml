@@ -26,6 +26,8 @@ en:
       icon: Icon
       auto_adjust: auto-adjust.
       poor_contrast: "Poor contrast, choose a darker color or"
+      counts_as_income_label: Counts as income
+      counts_as_income_description: Money coming in under this category (or its subcategories) is income. Under any other category it is a refund that reduces that category's spending.
     destroy_all:
       success: All categories deleted
     index:

@@ -106,6 +106,15 @@ class Transaction < ApplicationRecord
     enrichments.where(source: "bayes").drop_metadata_flag!("locked_by_bayes")
   end
 
+  # Money in that is income rather than a refund. Mirrors
+  # IncomeStatement::ScopedTransactionsQuery#counts_as_income_sql.
+  def counts_as_income?
+    return false unless entry.amount.negative?
+    return category.counts_as_income_with_parent? if category
+
+    !entry.account.accountable_type.eql?("CreditCard")
+  end
+
   # Accessors for exchange_rate stored in extra jsonb field
   def exchange_rate
     extra&.dig("exchange_rate")
