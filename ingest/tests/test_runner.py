@@ -182,6 +182,18 @@ def test_unlisted_post_from_page_script_never_reaches_the_server(tmp_path):
     assert ("/api/:id/quick", "POST not allowlisted") in result.aborted_requests  # logged as a scrubbed pattern
 
 
+def test_unlisted_form_post_never_reaches_the_server(tmp_path):
+    # A form submit loads a page, but it is still a write: it must match "post" too.
+    with fakebank.FakeBank() as bank:
+        data = fakebank.script_dict(bank.url)
+        data["allowlist"]["post"] = []
+        runner, _ = make_runner(tmp_path, data)
+        result = runner.run()
+    assert not result.ok
+    assert bank.hits["POST /login"] == 0
+    assert ("/login", "POST not allowlisted") in result.aborted_requests
+
+
 def test_remembered_device_survives_between_runs(tmp_path):
     # Same profile dir, two runs: the bank's "trusted device" cookie persists,
     # so the second night signs in without a code. This is what keeps MFA rare.

@@ -91,8 +91,8 @@ via `accounts` in `ingest.json`.
 - **One login attempt per run.** No retries anywhere. Any failure, unexpected page or
   new window stops the run and sends a generic push.
 - **Read-only allowlist.** Every request passes `page.route`: top-level pages must
-  match the script's `navigation` patterns, non-GET requests its `post` patterns,
-  subresources its `hosts`. Money-moving words (transfer, e-transfer, Interac,
+  match the script's `navigation` patterns, non-GET requests its `post` patterns
+  (a form submit that loads a page must match both), subresources its `hosts`. Money-moving words (transfer, e-transfer, Interac,
   payee, bill pay, payment, wire, withdraw, trade, order, and French forms) are
   always aborted, whatever the script says (`steps.DEFAULT_BLOCK`). An aborted
   navigation stops the run. In single-page apps, route changes after `#` never

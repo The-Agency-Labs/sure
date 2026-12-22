@@ -238,7 +238,8 @@ class Allowlist:
 
     navigation: regexes a top-level page load must match.
     hosts:      hosts that may serve GET subresources (scripts, images, XHR).
-    post:       regexes a non-GET request must match (login form, export).
+    post:       regexes a non-GET request must match (login form, export); one
+                that loads a page must match `navigation` too.
     block:      regexes that are always aborted, checked first, case-insensitive.
     exempt:     narrow exceptions to `block` for non-GET, non-navigation requests
                 (a content call whose URL happens to contain a money word). Each
@@ -306,10 +307,12 @@ class Allowlist:
                 return f"blocked pattern ({hit})"
         if url.startswith(("data:", "blob:")):
             return "allow"
-        if is_navigation:
-            return "allow" if any(re.search(p, url) for p in self.navigation) else "navigation not allowlisted"
+        if is_navigation and not any(re.search(p, url) for p in self.navigation):
+            return "navigation not allowlisted"
         if method != "GET":
             return "allow" if any(re.search(p, url) for p in self.post) else f"{method} not allowlisted"
+        if is_navigation:
+            return "allow"
         host = urlsplit(url).hostname or ""
         if any(host == h or host.endswith("." + h) for h in self.hosts):
             return "allow"

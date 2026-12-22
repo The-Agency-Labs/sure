@@ -1,5 +1,6 @@
-import pytest
+from pathlib import Path
 
+import pytest
 
 
 def test_camel_case_money_paths_are_blocked():
@@ -39,3 +40,25 @@ def test_exempt_lets_one_post_past_the_money_words_and_nothing_else():
     assert al.decide(base + "a/withdrawal", "POST", False).startswith("blocked pattern")
     with pytest.raises(ScriptError):
         Allowlist.parse({"navigation": ["^https://x/"], "exempt": ["withdrawal"]})
+
+
+def test_form_posts_that_load_a_page_need_the_post_list_too():
+    from ingest.steps import Allowlist
+
+    al = Allowlist.parse({
+        "navigation": ["^https://bank/(login|settings)$"],
+        "hosts": ["bank"],
+        "post": ["^https://bank/(login|export)$"],
+    })
+    assert al.decide("https://bank/login", "POST", True) == "allow"
+    assert al.decide("https://bank/settings", "GET", True) == "allow"
+    assert al.decide("https://bank/settings", "POST", True) == "POST not allowlisted"
+    assert al.decide("https://bank/export", "POST", True) == "navigation not allowlisted"
+
+
+def test_simplii_file_download_is_allowed_by_get_or_post():
+    from ingest.steps import Script
+
+    al = Script.load(Path(__file__).parents[1] / "banks/simplii.json").allowlist
+    url = "https://online.simplii.com/ebm-ai/api/v1/json/downloadTransactions/file/abc123"
+    assert [al.decide(url, m, True) for m in ("GET", "POST")] == ["allow", "allow"]
