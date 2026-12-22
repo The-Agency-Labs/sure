@@ -23,5 +23,10 @@ jobs:
         run: python3 -m venv .venv && .venv/bin/pip install . pytest
       - name: Install Chromium for the fake-bank tests
         run: .venv/bin/playwright install --with-deps chromium
+      # Ubuntu 24.04 denies unprivileged user namespaces to programs without an
+      # AppArmor profile. Chromium's sandbox needs them and Playwright's build has
+      # no profile, so allow them on this throwaway machine and test with the sandbox on.
+      - name: Let Chromium start its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test
         run: .venv/bin/pytest -q

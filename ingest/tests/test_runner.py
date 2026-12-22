@@ -1,5 +1,4 @@
 import json
-import os
 import shutil
 import stat
 from pathlib import Path
@@ -463,7 +462,7 @@ def test_attached_chrome_runs_the_fake_bank_and_saves_the_profile(tmp_path):
     with fakebank.FakeBank() as bank:
         runner, _ = make_runner(tmp_path, fakebank.script_dict(bank.url))
         runner.config.attach = True
-        runner.config.chromium_sandbox = os.environ.get("INGEST_TEST_SANDBOX") == "1"
+        assert runner.config.chromium_sandbox is True  # Chrome starts sandboxed here too
         result = runner.run()
     assert result.ok, result.error
     assert result.downloads
