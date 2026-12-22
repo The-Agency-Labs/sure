@@ -11,9 +11,11 @@ Two kinds of JSON file, both named ``<account_ref>__...json``:
   "<units> units at $<price>". The amount is the amount column when present,
   else units x price, signed by the activity: money in (contributions,
   transfers in, dividends) positive; money out (fees, withdrawals, transfers
-  out) negative. An activity it can't sign sends the file to review. A
-  back-dated entry has an extra first line, "Adjustment eff.<date>": the
-  activity is the line after it, and the note goes in the description.
+  out) negative. A contribution shown as negative is a reversal, so money out;
+  a negative fee or withdrawal is ambiguous. That, or an activity it can't
+  sign, sends the file to review. A back-dated entry has an extra first line,
+  "Adjustment eff.<date>": the activity is the line after it, and the note goes
+  in the description.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from ..canonical import build_records
-from . import ParseError, Parsed, TradeLine, account_ref_from, check_dates, parse_money
+from . import ParseError, Parsed, TradeLine, account_ref_from, check_dates, parse_one_way
 from . import captured_balance
 
 UNITS = re.compile(r"([\d,]+(?:\.\d+)?)\s+units?\s+at\s+\$?\s?([\d,]+(?:\.\d+)?)", re.IGNORECASE)
@@ -82,13 +84,13 @@ def parse_rows(rows: list[list[str]], *, account_ref: str, raw_file: str, curren
             raise ParseError(f"row {n}: can't tell if this activity is money in or out")
         m = next((UNITS.search(l) for l in lines if UNITS.search(l)), None)
         units_rows.append((fund, *(Decimal(x.replace(",", "")) for x in m.groups()), activity) if m and fund else None)
-        amount = parse_money(r[i_amount]) if i_amount is not None and i_amount < len(r) and r[i_amount].strip() else None
+        amount = parse_one_way(r[i_amount], sign) if i_amount is not None and i_amount < len(r) and r[i_amount].strip() else None
         if amount is None:
             if not m:
                 raise ParseError(f"row {n}: no amount and no 'units at price'")
             units, price = (Decimal(x.replace(",", "")) for x in m.groups())
-            amount = (units * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        out.append((day, sign * abs(amount), (f"{activity} - {fund}" if fund else activity) + note))
+            amount = sign * (units * price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        out.append((day, amount, (f"{activity} - {fund}" if fund else activity) + note))
     records = build_records(out, account_ref=account_ref, currency=currency, source="sunlife", raw_file=raw_file)
     check_dates(records)
     trades = [

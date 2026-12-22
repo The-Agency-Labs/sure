@@ -5,7 +5,8 @@ Config keys (per institution):
   amount                      one signed column, or
   debit, credit               two unsigned columns
   sign                        +1 if positive amounts are money in (bank style),
-                              -1 if positive amounts are charges (card style)
+                              -1 if positive amounts are charges (card style);
+                              CR and DR mean money in and out either way
   date_formats                optional list, tried in order
   balance                     optional: running-balance column; gives the
                               opening and closing balance for the check
@@ -23,7 +24,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ..canonical import build_records
-from . import DATE_FORMATS, ParseError, Parsed, account_ref_from, check_dates, parse_money, pick_date_format, to_iso
+from . import DATE_FORMATS, ParseError, Parsed, account_ref_from, check_dates, parse_money, parse_one_way, pick_date_format, to_iso
 
 
 def parse(path: Path, *, institution: str, currency: str = "CAD", **cfg) -> Parsed:
@@ -38,20 +39,19 @@ def parse(path: Path, *, institution: str, currency: str = "CAD", **cfg) -> Pars
     missing = [h for h in needed if h not in headers]
     if missing:
         raise ParseError(f"{path.name}: missing columns {missing}; have {sorted(headers)}")
-    sign = Decimal(int(cfg.get("sign", 1)))
+    sign = int(cfg.get("sign", 1))
     fmt = pick_date_format([r[cfg["date"]] for r in rows], tuple(cfg.get("date_formats", DATE_FORMATS)))
     out: list[tuple[str, Decimal, str]] = []
     for i, r in enumerate(rows):
         if "amount" in cfg:
-            amount = parse_money(r[cfg["amount"]])
+            amount = parse_money(r[cfg["amount"]], sign)
             if amount is None:
                 raise ParseError(f"{path.name} row {i + 1}: empty amount")
-            amount *= sign
         else:
-            debit, credit = parse_money(r[cfg["debit"]] or ""), parse_money(r[cfg["credit"]] or "")
+            debit, credit = parse_one_way(r[cfg["debit"]] or "", -1), parse_one_way(r[cfg["credit"]] or "", 1)
             if (debit is None) == (credit is None):
                 raise ParseError(f"{path.name} row {i + 1}: need exactly one of debit/credit")
-            amount = -abs(debit) if debit is not None else abs(credit)
+            amount = debit if debit is not None else credit
         out.append((to_iso(r[cfg["date"]], fmt), amount, r[cfg["description"]]))
     records = build_records(
         out, account_ref=account_ref_from(path), currency=currency, source=cfg.get("source", institution), raw_file=str(path)

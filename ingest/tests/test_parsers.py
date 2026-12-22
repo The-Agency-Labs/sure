@@ -16,10 +16,25 @@ def write(tmp_path, name, text):
 
 @pytest.mark.parametrize(
     "text,expected",
-    [("1,234.56", "1234.56"), ("$1 234,56", "1234.56"), ("(12.00)", "-12.00"), ("-12.00", "-12.00"), ("12.00 CR", "12.00"), ("", None)],
+    [("1,234.56", "1234.56"), ("$1 234,56", "1234.56"), ("(12.00)", "-12.00"), ("-12.00", "-12.00"), ("12.00 CR", "12.00"), ("", None),
+     ("12.00-", "-12.00"), ("$12.00DR", "-12.00"), ("-$1,234.56", "-1234.56"), ("($1 234,56)", "-1234.56"), ("+12.00", "12.00")],
 )
 def test_parse_money(text, expected):
     assert parse_money(text) == (Decimal(expected) if expected else None)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [("12.00", "-12.00"), ("-12.00", "12.00"), ("12.00-", "12.00"), ("(12.00)", "12.00"), ("12.00 CR", "12.00"), ("12.00 DR", "-12.00")],
+)
+def test_parse_money_when_plain_amounts_are_charges(text, expected):
+    assert parse_money(text, -1) == Decimal(expected)
+
+
+@pytest.mark.parametrize("text", ["-12.00 CR", "(12.00) DR", "(12.00", "12.00)", "-12.00-", "--12.00", "(-12.00)", "12.00 CR DR", "12.00 XR"])
+def test_parse_money_refuses_ambiguous_marks(text):
+    with pytest.raises(ParseError):
+        parse_money(text)
 
 
 def test_date_format_detection_prefers_unambiguous():
@@ -63,6 +78,25 @@ def test_mapped_csv_card_style_sign_and_running_balance(tmp_path):
     assert [r.amount for r in parsed.records] == [Decimal("500.00"), Decimal("-75.50")]
     # Card balances run the other way; the loader's check is on the parsed numbers.
     assert parsed.opening is not None and parsed.closing == Decimal("100.00")
+
+
+def test_mapped_csv_credit_and_debit_marks_beat_the_card_sign(tmp_path):
+    f = write(tmp_path, "gold__x.csv",
+              "Date,Description,Amount\n11/03/2026,REFUND,12.00 CR\n11/03/2026,GROCER,12.00 DR\n11/02/2026,GROCER,75.50\n11/02/2026,PAYMENT,20.00-\n")
+    parsed = mapped_csv.parse(f, institution="amex", date="Date", description="Description", amount="Amount", sign=-1)
+    assert [r.amount for r in parsed.records] == [Decimal(a) for a in ("12.00", "-12.00", "-75.50", "20.00")]
+
+
+def test_debit_and_credit_columns_keep_reversals_and_refuse_a_negative_debit(tmp_path):
+    cfg = {"institution": "bank", "date": "Date", "description": "Description", "debit": "Debit", "credit": "Credit"}
+    f = write(tmp_path, "chequing__x.csv", "Date,Description,Debit,Credit\n11/02/2026,FEE,5.00,\n11/02/2026,DEPOSIT REVERSED,,-7.00\n")
+    assert [r.amount for r in mapped_csv.parse(f, **cfg).records] == [Decimal("-5.00"), Decimal("-7.00")]
+    f = write(tmp_path, "chequing__y.csv", "Date,Description,Debit,Credit\n11/02/2026,FEE,-5.00,\n")
+    with pytest.raises(ParseError, match="ambiguous"):
+        mapped_csv.parse(f, **cfg)
+    f = write(tmp_path, "chequing__z.csv", "2026-11-02,FEE,-5.00,\n")
+    with pytest.raises(ParseError, match="ambiguous"):
+        simplii.parse(f)
 
 
 def test_mapped_csv_missing_columns(tmp_path):

@@ -30,6 +30,18 @@ def test_amount_column_wins_over_units_times_price():
     assert parse_rows(rows, account_ref="pension", raw_file="x").records[0].amount == Decimal("50.00")
 
 
+@pytest.mark.parametrize("shown", ["-$50.00", "($50.00)", "$50.00-", "$50.00 DR"])
+def test_a_reversed_contribution_is_money_out(shown):
+    rows = [HEADER + ["Amount"], ["03 Mar 2025", "DCPP", "Contribution (Member)\nFund\n1 units at $50.00", shown]]
+    assert parse_rows(rows, account_ref="pension", raw_file="x").records[0].amount == Decimal("-50.00")
+
+
+def test_a_negative_fee_goes_to_review():
+    rows = [HEADER + ["Amount"], ["03 Mar 2025", "DCPP", "Administration Fee\nFund\n1 units at $1.00", "-$1.00"]]
+    with pytest.raises(ParseError, match="ambiguous"):
+        parse_rows(rows, account_ref="pension", raw_file="x")
+
+
 def test_unknown_activity_goes_to_review():
     rows = [HEADER, ["03 Mar 2025", "DCPP", "Mystery Adjustment\nFund\n1 units at $1.00"]]
     with pytest.raises(ParseError):

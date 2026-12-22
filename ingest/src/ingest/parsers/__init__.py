@@ -74,17 +74,28 @@ def account_ref_from(path: Path) -> str:
     return ref
 
 
-def parse_money(text: str) -> Decimal | None:
-    """'1,234.56', '$1 234,56', '(12.00)', '-12.00', '12.00 CR' -> Decimal; '' -> None."""
+MARKED_AMOUNT = re.compile(r"([-+(]?) ?([\d.,][\d., ]*?) ?([-+)]|CR|DR)?", re.IGNORECASE)
+
+
+def parse_money(text: str, sign: int = 1) -> Decimal | None:
+    """'1,234.56', '$1 234,56', '(12.00)', '-12.00', '12.00-', '12.00 CR', '12.00 DR' -> Decimal; '' -> None.
+
+    ``sign`` is the file's convention: +1 if plain amounts are money in, -1 if
+    they are charges (a minus or parentheses then mean money in). CR and DR say
+    it outright, money in and money out, whatever the convention. More than one
+    mark, or half a pair of parentheses, is refused.
+    """
     t = " ".join(text.split())
     t = re.sub(r"(?i)^(total\s+)?(balance|solde|value|valeur)\s*:?\s*", "", t)
     t = t.strip().replace(" ", " ").replace("$", "").replace("CAD", "").replace("USD", "").strip()
     if not t:
         return None
-    negative = (t.startswith("(") and t.endswith(")")) or t.startswith("-") or t.endswith("-")
-    t = t.strip("()-+ ")
-    credit = t.upper().endswith("CR")
-    t = re.sub(r"\s*CR$", "", t, flags=re.IGNORECASE)
+    m = MARKED_AMOUNT.fullmatch(" ".join(t.split()))
+    if not m:
+        raise ParseError(f"not an amount: {text!r}")
+    before, t, after = m.group(1), m.group(2), (m.group(3) or "").upper()
+    if (before == "(") != (after == ")") or (before and after and before != "("):
+        raise ParseError(f"ambiguous amount: {text!r}")
     if re.fullmatch(r"\d{1,3}(?:[ .]\d{3})*,\d{2}", t):  # French: 1 234,56
         t = t.replace(" ", "").replace(".", "").replace(",", ".")
     else:
@@ -93,9 +104,21 @@ def parse_money(text: str) -> Decimal | None:
         value = Decimal(t)
     except InvalidOperation:
         raise ParseError(f"not an amount: {text!r}") from None
-    if credit:
-        return value
-    return -value if negative else value
+    if after in ("CR", "DR"):
+        return value if after == "CR" else -value
+    return -value if (before in ("-", "(") or after == "-") != (sign < 0) else value
+
+
+def parse_one_way(text: str, sign: int) -> Decimal | None:
+    """An amount whose column or activity already says money in (+1) or out (-1).
+
+    A negative amount of money in is money out (a reversal). A negative amount
+    of money out is refused: it could be a refund, or a charge printed with its
+    minus."""
+    value = parse_money(text, sign)
+    if value is not None and sign < 0 < value:
+        raise ParseError(f"ambiguous amount for money out: {text!r}")
+    return value
 
 
 DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y/%m/%d", "%d %b %Y", "%b %d, %Y", "%d-%b-%Y", "%m/%d/%y")
