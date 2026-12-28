@@ -1,0 +1,43 @@
+# Canadian registered-account limits by year, used by ContributionRoom.
+# Add each year's figures when CRA announces them (usually November). A year
+# missing here stops the room from being rolled into it.
+
+# TFSA annual dollar limit.
+tfsa:
+  2009: 5000
+  2010: 5000
+  2011: 5000
+  2012: 5000
+  2013: 5500
+  2014: 5500
+  2015: 10000
+  2016: 5500
+  2017: 5500
+  2018: 5500
+  2019: 6000
+  2020: 6000
+  2021: 6000
+  2022: 6000
+  2023: 6500
+  2024: 7000
+  2025: 7000
+  2026: 7000
+
+# RRSP dollar limit: the most new room a year can add (18% of the previous
+# year's earned income, up to this).
+rrsp:
+  2023: 30780
+  2024: 31560
+  2025: 32490
+  2026: 33810
+  2027: 35390
+
+# FHSA: fixed since the account began in 2023.
+fhsa:
+  annual: 8000
+  carry_forward: 8000
+  lifetime: 40000
+  first_year: 2023
+
+# Share of earned income that becomes new RRSP room.
+rrsp_income_rate: 0.18

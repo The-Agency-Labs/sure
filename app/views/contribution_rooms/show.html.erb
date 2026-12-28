@@ -1,0 +1,31 @@
+<% content_for :page_header do %>
+  <header class="space-y-1 mb-6">
+    <h1 class="text-xl lg:text-3xl font-medium text-primary"><%= t(".title") %></h1>
+    <p class="text-sm lg:text-base text-secondary"><%= t(".subtitle") %></p>
+  </header>
+<% end %>
+
+<div class="space-y-4">
+  <% if @years.many? %>
+    <div class="max-w-full overflow-x-auto no-scrollbar">
+      <%= render DS::SegmentedControl.new(aria_label: t(".year_label"), class: "bg-surface-inset") do |control| %>
+        <% @years.each do |year| %>
+          <% control.with_segment year.to_s, active: @year == year, href: contribution_room_path(year: year) %>
+        <% end %>
+      <% end %>
+    </div>
+  <% end %>
+
+  <% if @room.kinds_held.empty? %>
+    <%= render DS::EmptyState.new(icon: "piggy-bank", title: t(".empty_title"), description: t(".empty_description")) %>
+  <% else %>
+    <% ContributionRoom::KINDS.each do |kind| %>
+      <% next if @room.accounts(kind).empty? && @room.figures(kind).empty? %>
+      <%= render "contribution_rooms/kind", room: @room, kind: kind, year: @year, row: @room.year(kind, @year) %>
+    <% end %>
+
+    <% if @room.accounts(ContributionRoom::PENSION_SUBTYPE).any? %>
+      <%= render "contribution_rooms/pension", room: @room, year: @year %>
+    <% end %>
+  <% end %>
+</div>

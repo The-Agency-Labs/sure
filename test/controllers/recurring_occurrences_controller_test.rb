@@ -163,7 +163,9 @@ class RecurringOccurrencesControllerTest < ActionDispatch::IntegrationTest
     end
 
     days_until_due = (@occurrence.effective_due_on - Date.current).to_i
-    localized_due_date = I18n.l(@occurrence.effective_due_on, locale: :de, format: :short).strip
+    due_on = @occurrence.effective_due_on
+    # As BillsHelper#bills_upcoming_date: the year shows when it is not this one.
+    localized_due_date = I18n.l(due_on, locale: :de, format: due_on.year == Date.current.year ? :short : :short_with_year).strip
     german_due_label = I18n.t("bills.due_label.upcoming", count: days_until_due,
       date: localized_due_date, locale: :de, fallback: false)
     english_due_label = I18n.t("bills.due_label.upcoming", count: days_until_due,

@@ -1,0 +1,26 @@
+<%# locals: (room:, kind:, year:) %>
+<% items = room.items(kind, year) %>
+
+<%= render DS::Disclosure.new(title: t(".title", count: items.count(&:counted?))) do %>
+  <% if items.empty? %>
+    <p class="text-sm text-secondary py-2"><%= t(".empty") %></p>
+  <% else %>
+    <%= render DS::Table.new(rows: items, inset: true, label: t(".label")) do |table| %>
+      <% table.with_column(t(".date")) { |item| l(item.entry.date, format: :short) } %>
+      <% table.with_column(t(".description")) { |item| tag.span(item.entry.name, class: "text-primary") + tag.span(" · #{item.entry.account.name.strip}", class: "text-secondary") } %>
+      <% table.with_column(t(".counts_as")) { |item| t(".roles.#{item.role}") + (item.reason ? " · #{t(".reasons.#{item.reason}")}" : "") + (item.tax_year != item.entry.date.year ? " · #{t(".for_year", year: item.tax_year)}" : "") } %>
+      <% table.with_column(t(".amount"), numeric: true, class: "privacy-sensitive") { |item| format_money(Money.new(item.amount, ContributionRoom::CURRENCY)) } %>
+      <% table.with_column("", align: :right) do |item| %>
+        <%= render DS::Menu.new(variant: :icon) do |menu| %>
+          <% choices = item.counted? ? [ "exclude" ] : [ "include" ] %>
+          <% choices << "prior_year" if item.prior_year_eligible? && item.override != "prior_year" %>
+          <% choices << nil if item.override %>
+          <% choices.each do |choice| %>
+            <% menu.with_item(variant: :button, text: t(".choices.#{choice || "automatic"}", year: item.entry.date.year - 1),
+                 href: contribution_room_entry_path(item.entry, count: choice, year: year), method: :patch) %>
+          <% end %>
+        <% end %>
+      <% end %>
+    <% end %>
+  <% end %>
+<% end %>

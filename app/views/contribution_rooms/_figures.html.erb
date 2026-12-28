@@ -1,0 +1,39 @@
+<%# locals: (room:, kind:, year:) %>
+<% fields = ContributionRoomFigure::FIELDS_BY_KIND.fetch(kind) %>
+
+<div class="space-y-4 pt-2">
+  <p class="text-sm text-secondary"><%= t(".help.#{kind}") %></p>
+
+  <% room.figures(kind).each do |figure| %>
+    <div class="bg-container-inset rounded-lg p-3 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-sm font-medium text-primary"><%= figure.tax_year %></p>
+        <%= render DS::Button.new(text: t(".delete"), variant: :ghost, size: :sm, icon: "trash-2", href: contribution_room_figure_path(figure), method: :delete,
+              confirm: CustomConfirm.for_resource_deletion(t(".figure_name", year: figure.tax_year))) %>
+      </div>
+      <%= styled_form_with model: figure, class: "space-y-3" do |f| %>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <% fields.each do |field| %>
+            <%= f.number_field field, label: t(".fields.#{field}"), step: "0.01" %>
+          <% end %>
+        </div>
+        <div class="flex justify-end">
+          <%= render DS::Button.new(text: t(".save"), type: :submit) %>
+        </div>
+      <% end %>
+    </div>
+  <% end %>
+
+  <%= styled_form_with model: ContributionRoomFigure.new(kind: kind, tax_year: year), class: "space-y-3" do |f| %>
+    <%= f.hidden_field :kind %>
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+      <%= f.number_field :tax_year, label: t(".fields.tax_year"), min: kind == "fhsa" ? 2023 : ContributionRoom::FIRST_YEAR, step: 1, required: true %>
+      <% fields.each do |field| %>
+        <%= f.number_field field, label: t(".fields.#{field}"), step: "0.01" %>
+      <% end %>
+    </div>
+    <div class="flex justify-end">
+      <%= render DS::Button.new(text: t(".add"), type: :submit) %>
+    </div>
+  <% end %>
+</div>
