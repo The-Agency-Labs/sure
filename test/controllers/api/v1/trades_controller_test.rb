@@ -891,6 +891,8 @@ class Api::V1::TradesControllerTest < ActionDispatch::IntegrationTest
     trade.reload
     assert_equal "Dividend", trade.investment_activity_label
     assert_equal BigDecimal("-25.5"), trade.entry.amount
+  end
+
   test "create and update store a buy's market price" do
     security = Security.create!(ticker: "ESPPMP", name: "Plan Security", country_code: "US")
     post "/api/v1/trades",

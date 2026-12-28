@@ -10792,6 +10792,11 @@ paths:
                     price:
                       type: number
                       description: Positive price per unit
+                    market_price:
+                      type: number
+                      nullable: true
+                      description: Market value per share on the trade date; blank
+                        clears it
                     type:
                       type: string
                       enum:
