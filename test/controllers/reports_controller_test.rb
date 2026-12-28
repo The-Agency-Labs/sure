@@ -1302,7 +1302,7 @@ class ReportsControllerTest < ActionDispatch::IntegrationTest
   test "activity breakdown leaves trades out of income and expenses" do
     @family.accounts.each { |account| account.entries.destroy_all }
 
-    salary = @family.categories.create!(name: "Reports Salary", color: "#111111")
+    salary = @family.categories.create!(name: "Reports Salary", color: "#111111", counts_as_income: true)
     brokerage = @family.accounts.create!(
       owner: @user,
       name: "Reports Brokerage",
