@@ -17,6 +17,35 @@ ingest/
   Dockerfile       two targets: scraper, loader
 ```
 
+## Manual downloads (the everyday flow)
+
+You download statements by hand; everything after the click is automatic.
+
+1. `ingest open` (desktop) opens every site in `sites` as a tab in your normal
+   browser and prints each Sure account's newest transaction date, so you can
+   see what is missing.
+2. Sign in and download, as you would anyway. Prefer CSV where a site offers
+   it; PDFs are read by the local parsers (nothing goes to an AI provider).
+3. `ingest watch` (desktop, `deploy/desktop/ingest-watch.service`) sees each
+   finished download, matches it to an account with your `identify` rules,
+   keeps a copy in `archive/<institution>/<account>/`, copies it to the VM's
+   inbox and runs `deploy/ingest/process-downloads.sh` there.
+4. On the VM, `ingest intake` files it as
+   `raw/<institution>/<year>/<account>__<first>_<last>.<ext>` (a repeat
+   download is dropped, an unreadable one goes to `inbox/_review`), and
+   `ingest load` loads what is new: through the ingest parsers, or, for a
+   format with `"parser": "sure_csv"`, through Sure's own CSV importer with
+   only the rows it has not had. With `"statements": {"upload": true}` each
+   original is also filed in Sure's Account Statements inbox on its account.
+
+Desktop setup: `uv tool install ./ingest`, copy
+`deploy/desktop/desktop.example.json` to `~/.config/ingest/desktop.json` and
+fill it in (it names your accounts, so it stays out of the repo), then enable
+the user service. The desktop needs only SSH to the VM; the Sure key stays
+there.
+
+The scraper below still works but is no longer the everyday path.
+
 ## Architecture
 
 ```

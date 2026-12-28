@@ -1,4 +1,4 @@
-"""ingest scrape <bank> | load | repair <bundle> | repair --queue | check <script.json>"""
+"""ingest open | watch | sort (desktop) · intake | load | coverage (finance VM) · scrape | repair | check"""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ def load_config(path: str | None) -> dict:
 # points, deploy/ingest/env.sh to the stack's folders on the VM.
 PATH_DEFAULTS = {
     "raw": "${FINANCE_DIR}/raw",
+    "inbox": "${FINANCE_DIR}/inbox",
     "normalized": "${FINANCE_DIR}/normalized",
     "bundles": "${STATE_DIR}/bundles",
     "review": "${STATE_DIR}/review",
@@ -266,6 +267,90 @@ def cmd_check(args, cfg) -> int:
     return 0
 
 
+DESKTOP_CONFIG = "~/.config/ingest/desktop.json"
+
+
+def cmd_intake(args, cfg) -> int:
+    from .intake import Intake
+    from .loader import Loader
+
+    p = paths(cfg)
+    loader = Loader(cfg, p["raw"], p["normalized"], p["review"], None)
+    stats = Intake(cfg, p["inbox"], p["raw"], dates=loader.covered_dates).run()
+    log.info("filed %d, duplicates dropped %d, review %d", len(stats.filed), stats.duplicates, len(stats.review))
+    return 1 if stats.review else 0
+
+
+def cmd_coverage(args, cfg) -> int:
+    """Prints, for every mapped account, the date of its newest transaction in
+    Sure: what `ingest open` shows as the checklist."""
+    from .sure import SureClient
+
+    key = read_secret_file(cfg["sure"]["api_key_file"])
+    if not key:
+        log.error("no Sure API key at %s", cfg["sure"]["api_key_file"])
+        return 2
+    client = SureClient(cfg["sure"]["url"], key)
+    ids = {a["name"].strip(): a["id"] for a in client.accounts()}
+    rows = []
+    for ref, name in sorted(cfg.get("accounts", {}).items()):
+        account_id = ids.get(name.strip())
+        rows.append({"account": ref, "name": name.strip(),
+                     "last": client.last_transaction_date(account_id) if account_id else None,
+                     "in_sure": account_id is not None})
+    print(json.dumps(rows))
+    return 0
+
+
+def _desk(args):
+    from .desk import Desk, load_desktop_config
+
+    return Desk(load_desktop_config(Path(args.desktop_config)))
+
+
+def cmd_sort(args, _cfg) -> int:
+    result = _desk(args).sort_once()
+    for name in result["sent"]:
+        print(f"sent    {name}")
+    for name in result["unknown"]:
+        print(f"unknown {name}  (no identify rule matches; left in place)")
+    return 0 if result["process_ok"] in (None, True) else 1
+
+
+def cmd_watch(args, _cfg) -> int:
+    try:
+        _desk(args).watch(interval=args.interval)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def cmd_open(args, _cfg) -> int:
+    desk = _desk(args)
+    try:
+        rows = desk.coverage()
+    except Exception as exc:  # noqa: BLE001 - the sites still open without the checklist
+        log.warning("no checklist: %s", exc)
+        rows = []
+    today = dt.date.today()
+    for row in rows:
+        last = row.get("last")
+        if not row.get("in_sure"):
+            note = "not in Sure"
+        elif not last:
+            note = "no transactions yet"
+        else:
+            days = (today - dt.date.fromisoformat(last)).days
+            note = f"newest transaction {last} ({days} days ago)"
+        print(f"{row['name']:<32} {note}")
+    import webbrowser
+
+    for site in desk.config.get("sites") or []:
+        webbrowser.open_new_tab(site["url"])
+        print(f"opened  {site['name']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ingest")
     parser.add_argument("--config", help=f"config file (default $INGEST_CONFIG or {DEFAULT_CONFIG})")
@@ -279,6 +364,23 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--hold", type=float, default=0, metavar="MINUTES", help="debugging: when a step fails, keep the signed-in browser open and take commands from <bundles>/.hold-<bank>/command.json (deploy/ingest/hold.sh) (try steps, resume, stop); ends after MINUTES without a command")
     s.add_argument("--code-form", action="store_true", help="ask for any verification code on the one-time web page (mfa.public_base), even if mfa.unattended is \"stop\"")
     s.set_defaults(fn=cmd_scrape)
+
+    for name, fn, help_text in (
+        ("open", cmd_open, "desktop: open every statements site in your browser, with what each account is missing"),
+        ("sort", cmd_sort, "desktop: hand recognised downloads to the finance VM once"),
+        ("watch", cmd_watch, "desktop: keep handing recognised downloads to the finance VM"),
+    ):
+        s = sub.add_parser(name, help=help_text)
+        s.add_argument("--desktop-config", default=DESKTOP_CONFIG)
+        if name == "watch":
+            s.add_argument("--interval", type=float, default=3.0, help="seconds between looks at Downloads")
+        s.set_defaults(fn=fn, no_config=True)
+
+    s = sub.add_parser("intake", help="file the downloads in the inbox into raw, named by account and period")
+    s.set_defaults(fn=cmd_intake)
+
+    s = sub.add_parser("coverage", help="print each mapped account's newest transaction date in Sure (JSON)")
+    s.set_defaults(fn=cmd_coverage)
 
     s = sub.add_parser("load", help="parse new raw files and load them into Sure")
     s.add_argument("--dry-run", action="store_true", help="parse and write JSONL only")
