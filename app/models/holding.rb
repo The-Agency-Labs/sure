@@ -668,7 +668,7 @@ class Holding < ApplicationRecord
     public :amount_in_account_currency
 
     # Replays this security's trades up to the holding's date through the same
-    # tracker the calculators use, with each buy at its market price when it has
+    # lot book, and cost basis method, the calculators use, with each buy at its market price when it has
     # one and at the price paid when not; splits apply at the open of their
     # ex-date, as in Holding::ForwardCalculator. Nil, like #calculate_avg_cost,
     # when units moved in from elsewhere (their cost is unknown), when a trade is
@@ -684,25 +684,26 @@ class Holding < ApplicationRecord
       return nil if trades.any? { |t| t.internal_movement? || t.currency != currency }
 
       splits = security.splits.where(ex_date: ..date).order(:ex_date).to_a
-      tracker = Holding::CostBasisTracker.new
+      book = Holding::LotBook.new(method: account.cost_basis_method)
       held = BigDecimal("0")
       trades.each do |trade|
         while splits.any? && splits.first.ex_date <= trade.entry.date
           ratio = splits.shift.ratio
-          tracker.split(ratio)
+          book.split(ratio)
           held = Security::Split.scale(held, ratio)
         end
-        tracker.apply(trade.buy? ? (trade.market_price || trade.price) : nil, trade.qty)
+        book.apply(trade.buy? ? (trade.market_price || trade.price) : nil, trade.qty,
+          source_id: trade.entry.id, acquired_on: trade.entry.date)
         held += trade.qty
       end
       splits.each do |split|
-        tracker.split(split.ratio)
+        book.split(split.ratio)
         held = Security::Split.scale(held, split.ratio)
       end
 
       return nil unless (held - qty).abs < BigDecimal("0.000001")
 
-      average = tracker.average_cost
+      average = book.average_cost
       return nil if average.nil?
 
       # Rounded to the scale amounts are stored at: the average is a division,
