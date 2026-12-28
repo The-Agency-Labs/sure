@@ -74,6 +74,22 @@ services:
       - ${STACK_DIR}/state/prices:/srv/ingest-state/prices:ro   # proxy-prices.sh
     networks: [sure_net]
 
+  # Files manual downloads from the inbox into raw (ingest intake). No
+  # network and no Sure key: it only moves files; the loader loads them.
+  intake:
+    <<: *hardening
+    image: ingest-loader:local
+    user: "2001:2000"
+    cpus: 1
+    mem_limit: 256m
+    pids_limit: 64
+    network_mode: none
+    volumes:
+      - ${STACK_DIR:?set STACK_DIR in .env}/config/ingest.json:/etc/ingest/ingest.json:ro
+      - ${FINANCE_DIR:?set FINANCE_DIR in .env}/inbox:/srv/finance/inbox
+      - ${FINANCE_DIR}/raw:/srv/finance/raw
+      - ${FINANCE_DIR}/normalized:/srv/finance/normalized:ro
+
 networks:
   scraper_net:
     external: true

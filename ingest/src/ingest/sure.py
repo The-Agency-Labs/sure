@@ -15,6 +15,13 @@ class SureError(RuntimeError):
     def __init__(self, status: int, body: str):
         super().__init__(f"Sure API {status}: {body[:300]}")
         self.status = status
+        self.body = body
+
+    def body_json(self) -> dict:
+        try:
+            return json.loads(self.body)
+        except ValueError:
+            return {}
 
 
 @dataclass
@@ -110,3 +117,61 @@ class SureClient:
         }
         status, data = self._request("POST", "/api/v1/valuations", body)
         return PostResult(created=status == 201, id=str(data.get("id", "")))
+
+    def last_transaction_date(self, account_id: str) -> str | None:
+        """Date of the account's newest transaction (the API lists newest first)."""
+        status, data = self._request("GET", f"/api/v1/transactions?account_id={account_id}&per_page=1")
+        if status != 200:
+            raise SureError(status, json.dumps(data))
+        rows = data.get("transactions", [])
+        return rows[0].get("date") if rows else None
+
+    def upload_statement(self, path, account_id: str) -> tuple[bool, str]:
+        """Files a statement in Sure's Account Statements inbox, linked to the
+        account. Returns (created, id); an identical file already there is
+        (False, its id), not an error."""
+        try:
+            status, data = self._multipart("POST", "/api/v1/account_statements", {"account_id": account_id}, path)
+        except SureError as exc:
+            if exc.status == 409:  # already there, uploaded by someone this key cannot see
+                return False, ""
+            raise
+        # 200 is a duplicate the key can see: the stored statement comes back.
+        return status == 201, str((data.get("data") or {}).get("id", ""))
+
+    def create_import(self, *, kind: str, account_id: str, csv: str, columns: dict, publish: bool = True) -> str:
+        """Sends CSV rows through Sure's own importer (TransactionImport,
+        TradeImport) with the given column labels and options."""
+        fields = {"type": kind, "account_id": account_id, "raw_file_content": csv, **columns}
+        if publish:
+            fields["publish"] = "true"
+        status, data = self._request("POST", "/api/v1/imports", fields)
+        if status not in (200, 201):
+            raise SureError(status, json.dumps(data))
+        return str((data.get("data") or data).get("id", ""))
+
+    def _multipart(self, method: str, path: str, fields: dict, file_path) -> tuple[int, dict]:
+        from pathlib import Path
+        import mimetypes
+        import uuid
+
+        file_path = Path(file_path)
+        boundary = uuid.uuid4().hex
+        content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
+        parts = []
+        for name, value in fields.items():
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{file_path.name}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n".encode() + file_path.read_bytes() + b"\r\n"
+        )
+        parts.append(f"--{boundary}--\r\n".encode())
+        req = urllib.request.Request(f"{self.base}{path}", data=b"".join(parts), method=method)
+        req.add_header("X-Api-Key", self._key)
+        req.add_header("Accept", "application/json")
+        req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return resp.status, json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            raise SureError(exc.code, exc.read().decode(errors="replace")) from None

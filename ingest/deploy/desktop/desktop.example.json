@@ -1,0 +1,18 @@
+{
+  "_notes": "Copy to ~/.config/ingest/desktop.json and fill in. Keep it out of the repo: the rules name your accounts. See src/ingest/desk.py.",
+  "downloads": "~/Downloads",
+  "archive": "~/Documents/Statements",
+  "remote": {
+    "host": "sure",
+    "inbox": "/mnt/finance-data/inbox",
+    "process": "/root/sure/repo/ingest/deploy/ingest/process-downloads.sh",
+    "coverage": "/root/sure/repo/ingest/deploy/ingest/process-downloads.sh coverage"
+  },
+  "identify": [
+    {"institution": "simplii", "account_ref": "chequing-0000", "ext": ["csv"], "contains": ["0000"]},
+    {"institution": "etrade", "account_ref": "stockplan", "ext": ["pdf"], "contains": ["E*TRADE", "Stock Plan"]}
+  ],
+  "sites": [
+    {"name": "Simplii", "url": "https://example.com/statements"}
+  ]
+}

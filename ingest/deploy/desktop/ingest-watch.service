@@ -1,0 +1,14 @@
+# Desktop: hand each recognised statement download to the finance VM.
+# Install:  cp ingest-watch.service ~/.config/systemd/user/
+#           systemctl --user daemon-reload && systemctl --user enable --now ingest-watch
+[Unit]
+Description=Sort statement downloads into Sure
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/ingest watch
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

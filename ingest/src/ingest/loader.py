@@ -35,10 +35,14 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
-from .parsers import Holding, ParseError, Parsed, TradeLine, parse_money
+from . import sure_csv
+from .parsers import Holding, ParseError, Parsed, TradeLine, account_ref_from, parse_money
 from .sure import SureClient
 
 log = logging.getLogger("ingest.loader")
+
+# Originals Sure's Account Statements inbox accepts.
+STATEMENT_SUFFIXES = {".pdf", ".csv", ".xlsx"}
 
 PARSERS = {
     "simplii": "ingest.parsers.simplii",
@@ -82,6 +86,8 @@ class Loader:
         self._account_ids: dict[str, str] | None = None
         self.trades_path = normalized_root / ".trades.json"
         self.trade_ledger = json.loads(self.trades_path.read_text()) if self.trades_path.exists() else {}
+        self.sent_rows_path = normalized_root / ".sure_csv_rows.json"
+        self.sent_rows = json.loads(self.sent_rows_path.read_text()) if self.sent_rows_path.exists() else {}
         self.prices_root = Path(config.get("prices_dir", "/srv/ingest-state/prices"))
         self._existing_trades: dict[str, list[dict]] = {}
 
@@ -110,6 +116,8 @@ class Loader:
         if not fmt:
             raise ParseError(f"no format configured for {institution}")
         parser = fmt.pop("parser")
+        if parser == "sure_csv":
+            raise ParseError(f"{institution} goes through Sure's importer, not an ingest parser")
         if isinstance(parser, dict):  # one institution, several file kinds: {"json": ..., "pdf": ...}
             ext = path.suffix.lstrip(".").lower()
             if ext not in parser:
@@ -117,6 +125,20 @@ class Loader:
             parser = parser[ext]
         module = importlib.import_module(PARSERS[parser])
         return module.parse(path, institution=institution, **fmt)
+
+    def format_of(self, institution: str) -> dict:
+        return dict(self.config.get("formats", {}).get(institution) or {})
+
+    def is_sure_csv(self, institution: str) -> bool:
+        return self.format_of(institution).get("parser") == "sure_csv"
+
+    def covered_dates(self, institution: str, path: Path) -> list[str]:
+        """The dates a file covers, for intake to name it."""
+        if self.is_sure_csv(institution):
+            return sure_csv.dates(path, self.format_of(institution))
+        from .intake import covered_dates
+
+        return covered_dates(self.parse(institution, path))
 
     @staticmethod
     def balance_problem(parsed: Parsed) -> str | None:
@@ -295,11 +317,72 @@ class Loader:
         tmp.write_text(json.dumps(self.trade_ledger, indent=2, sort_keys=True))
         os.replace(tmp, self.trades_path)
 
+    # -- statements and Sure's importer ----------------------------------------
+
+    def uploads_statements(self) -> bool:
+        return bool(self.config.get("statements", {}).get("upload"))
+
+    def file_statement(self, institution: str, path: Path, rel: str) -> None:
+        """Files the loaded original in Sure's Account Statements inbox, on the
+        account it belongs to. A failure is logged and retried on the next run."""
+        if not self.uploads_statements() or path.suffix.lower() not in STATEMENT_SUFFIXES:
+            return
+        try:
+            account_id = self.account_id(institution, account_ref_from(path))
+            created, _ = self.client.upload_statement(path, account_id)
+            self.ledger[rel]["statement"] = "filed" if created else "already filed"
+        except Exception as exc:  # noqa: BLE001 - the transactions are in; only the copy is missing
+            log.error("statement upload failed for %s: %s", rel, exc)
+
+    def load_sure_csv(self, institution: str, path: Path, rel: str, stats: LoadStats, dry_run: bool) -> None:
+        fmt = self.format_of(institution)
+        try:
+            header, rows = sure_csv.read(path)
+            account_ref = account_ref_from(path)
+        except (ParseError, ValueError, UnicodeDecodeError) as exc:
+            self._flag(rel, f"parse failed: {exc}", stats)
+            return
+        key = f"{institution}:{account_ref}"
+        sent = set(self.sent_rows.get(key, []))
+        new = [r for r in sure_csv.select(rows, fmt) if sure_csv.row_key(header, r) not in sent]
+        if dry_run:
+            log.info("dry run: %s -> %d new rows for Sure's importer", rel, len(new))
+            return
+        try:
+            if new:
+                account_id = self.account_id(institution, account_ref)
+                self.client.create_import(kind=fmt.get("type", "TransactionImport"), account_id=account_id,
+                                          csv=sure_csv.to_csv(header, new), columns=fmt.get("columns") or {})
+        except Exception as exc:  # noqa: BLE001 - nothing recorded, so the next run sends the same rows
+            stats.errors.append(f"{rel}: {exc}")
+            log.error("Sure import failed for %s: %s", rel, exc)
+            return
+        self.sent_rows[key] = sorted(sent | {sure_csv.row_key(header, r) for r in new})
+        self._save_sent_rows()
+        stats.created += len(new)
+        self.ledger[rel] = {
+            "status": "loaded",
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "imported_rows": len(new),
+            "loaded_at": dt.datetime.now().isoformat(timespec="seconds"),
+        }
+        self.file_statement(institution, path, rel)
+        log.info("%s: %d new rows sent to Sure's importer", rel, len(new))
+
+    def _save_sent_rows(self) -> None:
+        self.sent_rows_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.sent_rows_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.sent_rows, indent=1, sort_keys=True))
+        os.replace(tmp, self.sent_rows_path)
+
     def run(self, dry_run: bool = False) -> LoadStats:
         stats = LoadStats()
         for institution, path in self.pending_files():
             rel = str(path.relative_to(self.raw_root))
             stats.files += 1
+            if self.is_sure_csv(institution):
+                self.load_sure_csv(institution, path, rel, stats, dry_run)
+                continue
             try:
                 parsed = self.parse(institution, path)
             except (ParseError, ValueError, KeyError) as exc:
@@ -353,6 +436,7 @@ class Loader:
             }
             if self._has_securities(institution):
                 self.ledger[rel]["trades"] = t_created + t_existing
+            self.file_statement(institution, path, rel)
             log.info("%s: %d new, %d already present; trades %d new, %d already posted", rel, created, existing, t_created, t_existing)
         if not dry_run:
             self._save_ledger()
