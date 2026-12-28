@@ -98,6 +98,9 @@ en:
           remaining_principal_balance: Remaining principal balance
           total_account_value: Total account value
           total_gains: Total gains
+        total_return:
+          title: Total return
+          market_cost_title: Return excl. discount
         views:
           cash: Cash
           gains: Gains / ROI

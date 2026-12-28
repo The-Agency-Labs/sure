@@ -31,6 +31,7 @@ class Category < ApplicationRecord
 
   before_save :inherit_color_from_parent
   after_update :propagate_color_to_subcategories, if: :saved_change_to_color?
+  before_create :default_counts_as_income
 
   # prepend: runs before dependent: :nullify's own before_destroy, so the
   # reassignment (which touches entries to bust report caches) still sees the
@@ -46,6 +47,10 @@ class Category < ApplicationRecord
       .order(:name, :id)
   }
   scope :roots, -> { where(parent_id: nil) }
+  # The default Fees category. Its stored name is in the locale active when it
+  # was created, which can be any member's (transfer fees create it under the
+  # request's locale), so every supported locale's name counts.
+  scope :fees, -> { where(name: LanguagesHelper::SUPPORTED_LOCALES.map { |locale| I18n.t(FEES_NAME_KEY, locale: locale) }.uniq) }
   # Legacy scopes - classification removed; these now return all categories
   scope :incomes, -> { all }
   scope :expenses, -> { all }
@@ -107,10 +112,22 @@ class Category < ApplicationRecord
     /ticket/                                                       => "ticket"
   }.freeze
 
+  # Lower-cased names of the default income category across the shipped
+  # locales. A new top-level category with one of these names starts out
+  # counting as income, so a hand-made "Income" behaves like the default.
+  INCOME_NAMES = %w[income bevétel einkommen entrate gelir ingresos ingressos przychody rendimento revenu дохід доход 收入].push("thu nhập").freeze
+
+  # Money coming in under this category, or under a subcategory of it, is
+  # income. Under any other category it is a refund of that spending.
+  def counts_as_income_with_parent?
+    counts_as_income? || parent&.counts_as_income? || false
+  end
+
   # Category name keys for i18n
   UNCATEGORIZED_NAME_KEY = "models.category.uncategorized"
   OTHER_INVESTMENTS_NAME_KEY = "models.category.other_investments"
   INVESTMENT_CONTRIBUTIONS_NAME_KEY = "models.category.investment_contributions"
+  FEES_NAME_KEY = "models.category.defaults.fees"
   DEFAULT_CATEGORY_TRANSLATION_KEYS = %w[
     income
     food_and_drink
@@ -232,10 +249,12 @@ class Category < ApplicationRecord
     end
 
     def bootstrap!
+      income_name = I18n.t("models.category.defaults.income")
       default_categories.each do |name, color, icon|
         find_or_create_by!(name: name) do |category|
           category.color = color
           category.lucide_icon = icon
+          category.counts_as_income = name == income_name
         end
       end
     end
@@ -437,6 +456,12 @@ class Category < ApplicationRecord
   private
     def propagate_color_to_subcategories
       subcategories.update_all(color: color, updated_at: Time.current)
+    end
+
+    def default_counts_as_income
+      return if counts_as_income? || parent_id.present?
+
+      self.counts_as_income = INCOME_NAMES.include?(name.to_s.strip.downcase)
     end
 
     def reassign_transactions_to_nothing

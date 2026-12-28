@@ -65,6 +65,14 @@
           <%= f.select :parent_id, categories.pluck(:name, :id), { include_blank: t(".unassigned"), label: t(".parent_category_label") }, disabled: category.parent?, data: { action: "change->color-icon-picker#handleParentChange" } %>
         <% end %>
       </div>
+
+      <div class="flex items-center justify-between gap-4">
+        <div class="space-y-1 text-sm">
+          <p class="text-primary"><%= t(".counts_as_income_label") %></p>
+          <p class="text-secondary"><%= t(".counts_as_income_description") %></p>
+        </div>
+        <%= render DS::Toggle.new(id: "category_counts_as_income", name: "category[counts_as_income]", checked: category.counts_as_income?) %>
+      </div>
     </section>
 
     <section>

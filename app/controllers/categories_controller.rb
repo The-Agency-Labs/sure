@@ -178,12 +178,17 @@ class CategoriesController < ApplicationController
 
     def set_transaction
       if params[:transaction_id].present?
-        @transaction = Current.family.transactions.find(params[:transaction_id])
+        # Assigning a category annotates the transaction, so the account must be
+        # one this member may annotate, not merely one in the same family.
+        @transaction = Current.family.transactions
+          .joins(entry: :account)
+          .merge(Account.annotatable_by(Current.user))
+          .find(params[:transaction_id])
       end
     end
 
     def category_params
-      params.require(:category).permit(:name, :color, :parent_id, :lucide_icon)
+      params.require(:category).permit(:name, :color, :parent_id, :lucide_icon, :counts_as_income)
     end
 
     def category_merge_params
