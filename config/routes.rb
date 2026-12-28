@@ -502,6 +502,9 @@ Rails.application.routes.draw do
   end
 
   resource :allocation, only: :show
+  resource :contribution_room, only: :show
+  resources :contribution_room_figures, only: %i[create update destroy]
+  resources :contribution_room_entries, only: :update
 
   resources :reports, only: %i[index] do
     patch :update_preferences, on: :collection

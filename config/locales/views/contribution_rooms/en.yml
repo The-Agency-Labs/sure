@@ -1,0 +1,100 @@
+---
+en:
+  contribution_rooms:
+    show:
+      title: Contribution room
+      subtitle: What you have put into your registered accounts, and the room you have left
+      year_label: Year
+      empty_title: No registered accounts
+      empty_description: Mark an investment account you own as a TFSA, RRSP, FHSA or DCPP to track its contribution room here.
+    kind:
+      titles:
+        tfsa: TFSA
+        rrsp: RRSP
+        fhsa: FHSA
+      no_accounts: No account of this kind yet
+      left: Room left in %{year}
+      used_label: Share of the room used
+      room: Room on January 1, %{year}
+      contributed: Contributed
+      withdrawn: Withdrawn
+      withdrawn_tfsa: Withdrawn (comes back on January 1, %{next_year})
+      lifetime_left: Lifetime room left
+      earned_income: Earned income in %{year} (entered)
+      earned_income_estimated: Earned income in %{year} (estimated)
+      pension_adjustment: Pension adjustment for %{year} (entered)
+      pension_adjustment_estimated: Pension adjustment for %{year} (from DCPP contributions)
+      next_room: Room on January 1, %{next_year}
+      next_room_projected: Room on January 1, %{next_year} (projected)
+      missing_limit: Add the %{year} limit to config/contribution_limits.yml
+      earned_income_note: >-
+        Estimated from your deposits under income categories, which are net pay, so the
+        new RRSP room reads low. Enter your earned income from your T4 or Notice of
+        Assessment for an exact figure.
+      over:
+        tfsa: Over your TFSA room by %{amount}. CRA charges 1% a month on the excess until it is withdrawn.
+        rrsp: Over your RRSP room by %{amount}. More than $2,000 over is taxed at 1% a month.
+        fhsa: Over your FHSA room by %{amount}. CRA charges 1% a month on the excess until it is removed.
+      setup:
+        tfsa: Enter your TFSA room from CRA My Account for any January 1, and the room is worked out from there.
+        rrsp: Enter your RRSP deduction limit from your latest Notice of Assessment, and the room is worked out from there.
+        fhsa: Enter your FHSA participation room from CRA My Account, and the contributions you made before that year.
+      setup_title: Enter CRA's figure
+      figures_title: Your CRA figures
+    items:
+      title:
+        one: 1 counted transaction
+        other: "%{count} counted transactions"
+      empty: No money moved in or out this year.
+      label: Transactions on these accounts
+      date: Date
+      description: Description
+      counts_as: Counts as
+      amount: Amount
+      for_year: for %{year}
+      roles:
+        contribution: Contribution
+        withdrawal: Withdrawal
+        ignored: Not counted
+      reasons:
+        marked: set by you
+        zero: no money moved
+        direct_transfer: transfer between your own accounts of this kind
+        investment_income: investment income
+        fee: fee
+      choices:
+        exclude: Don't count this
+        include: Count this
+        prior_year: Count for %{year}
+        automatic: Count automatically
+    figures:
+      help:
+        tfsa: Your TFSA contribution room on January 1 of the year, from CRA My Account.
+        rrsp: >-
+          Your RRSP deduction limit for the year, from your Notice of Assessment. Earned
+          income (T4 box 14 plus other earned income) and the pension adjustment (T4 box
+          52) are optional: they make next year's room exact.
+        fhsa: Your FHSA participation room on January 1 of the year, and everything you had contributed before that year.
+      fields:
+        tax_year: Year
+        room: Room on January 1
+        lifetime_contributed: Contributed in earlier years
+        earned_income: Earned income
+        pension_adjustment: Pension adjustment
+      figure_name: the %{year} figures
+      add: Save
+      save: Save
+      delete: Delete
+    pension:
+      title: DCPP
+      contributed: Contributed in %{year}
+      note: >-
+        Everything that went into your DCPP this year, yours and your employer's, becomes
+        your pension adjustment and lowers your RRSP room on January 1, %{next_year}.
+  contribution_room_figures:
+    saved: Figures saved
+    destroy:
+      deleted: Figures deleted
+  contribution_room_entries:
+    update:
+      updated: Updated

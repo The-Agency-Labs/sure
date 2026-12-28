@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pgcrypto"
@@ -554,6 +554,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
     t.index ["family_id", "exchange_portfolio_id"], name: "index_coinstats_items_on_family_id_and_exchange_portfolio_id", unique: true, where: "(exchange_portfolio_id IS NOT NULL)"
     t.index ["family_id"], name: "index_coinstats_items_on_family_id"
     t.index ["status"], name: "index_coinstats_items_on_status"
+  end
+
+  create_table "contribution_room_figures", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.decimal "earned_income", precision: 19, scale: 4
+    t.uuid "family_id", null: false
+    t.string "kind", null: false
+    t.decimal "lifetime_contributed", precision: 19, scale: 4
+    t.decimal "pension_adjustment", precision: 19, scale: 4
+    t.decimal "room", precision: 19, scale: 4
+    t.integer "tax_year", null: false
+    t.datetime "updated_at", null: false
+    t.uuid "user_id", null: false
+    t.index ["family_id"], name: "index_contribution_room_figures_on_family_id"
+    t.index ["user_id", "kind", "tax_year"], name: "index_contribution_room_figures_on_user_kind_year", unique: true
+    t.index ["user_id"], name: "index_contribution_room_figures_on_user_id"
+    t.check_constraint "kind::text = ANY (ARRAY['tfsa'::character varying, 'rrsp'::character varying, 'fhsa'::character varying]::text[])", name: "chk_contribution_room_figures_kind"
   end
 
   create_table "credit_cards", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -3222,6 +3239,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
   add_foreign_key "coinspot_items", "families"
   add_foreign_key "coinstats_accounts", "coinstats_items"
   add_foreign_key "coinstats_items", "families"
+  add_foreign_key "contribution_room_figures", "families"
+  add_foreign_key "contribution_room_figures", "users"
   add_foreign_key "debug_log_entries", "account_providers", on_delete: :nullify
   add_foreign_key "debug_log_entries", "accounts", on_delete: :nullify
   add_foreign_key "debug_log_entries", "families", on_delete: :nullify

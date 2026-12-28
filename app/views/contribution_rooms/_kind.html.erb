@@ -1,0 +1,62 @@
+<%# locals: (room:, kind:, year:, row:) %>
+<% cad = ->(amount) { format_money(Money.new(amount, ContributionRoom::CURRENCY)) } %>
+
+<section class="bg-container rounded-xl shadow-border-xs p-4 space-y-4" id="contribution_room_<%= kind %>">
+  <div class="flex items-start justify-between gap-4">
+    <div>
+      <h2 class="text-lg font-medium text-primary"><%= t(".titles.#{kind}") %></h2>
+      <p class="text-sm text-secondary"><%= room.accounts(kind).map { |account| account.name.strip }.to_sentence.presence || t(".no_accounts") %></p>
+    </div>
+
+    <% if row %>
+      <div class="text-right">
+        <p class="text-sm text-secondary"><%= t(".left", year: year) %></p>
+        <p class="text-2xl font-medium privacy-sensitive <%= row.over? ? "text-destructive" : "text-primary" %>"><%= cad.(row.left) %></p>
+      </div>
+    <% end %>
+  </div>
+
+  <% if row %>
+    <div class="h-1.5 bg-container-inset rounded-full overflow-hidden" role="progressbar" aria-valuenow="<%= row.used_share %>" aria-valuemin="0" aria-valuemax="100" aria-label="<%= t(".used_label") %>">
+      <div class="h-full rounded-full <%= row.over? ? "bg-destructive" : "bg-success" %>" style="width: <%= row.used_share %>%"></div>
+    </div>
+
+    <% if row.over? %>
+      <%= render DS::Alert.new(message: t(".over.#{kind}", amount: cad.(-row.left)), variant: :error) %>
+    <% end %>
+
+    <dl class="space-y-2 text-sm">
+      <%= render DS::DetailRow.new(label: t(".room", year: year), value: cad.(row.room), value_class: "privacy-sensitive") %>
+      <%= render DS::DetailRow.new(label: t(".contributed"), value: cad.(row.contributed), value_class: "privacy-sensitive") %>
+      <% if kind == "tfsa" %>
+        <%= render DS::DetailRow.new(label: t(".withdrawn_tfsa", next_year: year + 1), value: cad.(row.withdrawn), value_class: "privacy-sensitive") %>
+      <% elsif row.withdrawn.positive? %>
+        <%= render DS::DetailRow.new(label: t(".withdrawn"), value: cad.(row.withdrawn), value_class: "privacy-sensitive") %>
+      <% end %>
+      <% if kind == "fhsa" && row.lifetime_left %>
+        <%= render DS::DetailRow.new(label: t(".lifetime_left"), value: cad.(row.lifetime_left), value_class: "privacy-sensitive") %>
+      <% end %>
+      <% if kind == "rrsp" %>
+        <%= render DS::DetailRow.new(label: t(row.earned_income_estimated ? ".earned_income_estimated" : ".earned_income", year: year), value: cad.(row.earned_income), value_class: "privacy-sensitive") %>
+        <%= render DS::DetailRow.new(label: t(row.pension_adjustment_estimated ? ".pension_adjustment_estimated" : ".pension_adjustment", year: year), value: cad.(row.pension_adjustment), value_class: "privacy-sensitive") %>
+      <% end %>
+      <% if row.next_room %>
+        <%= render DS::DetailRow.new(label: t(year == Date.current.year ? ".next_room_projected" : ".next_room", next_year: year + 1), value: cad.(row.next_room), value_class: "privacy-sensitive font-medium") %>
+      <% else %>
+        <%= render DS::DetailRow.new(label: t(".next_room_projected", next_year: year + 1), value: t(".missing_limit", year: row.missing_limit)) %>
+      <% end %>
+    </dl>
+
+    <% if kind == "rrsp" && row.earned_income_estimated %>
+      <p class="text-xs text-secondary"><%= t(".earned_income_note") %></p>
+    <% end %>
+
+    <%= render "contribution_rooms/items", room: room, kind: kind, year: year %>
+  <% else %>
+    <p class="text-sm text-secondary"><%= t(".setup.#{kind}") %></p>
+  <% end %>
+
+  <%= render DS::Disclosure.new(title: t(row ? ".figures_title" : ".setup_title"), open: row.nil?) do %>
+    <%= render "contribution_rooms/figures", room: room, kind: kind, year: year %>
+  <% end %>
+</section>

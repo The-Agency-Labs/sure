@@ -1,0 +1,18 @@
+---
+en:
+  activerecord:
+    attributes:
+      contribution_room_figure:
+        tax_year: Year
+        room: Room on January 1
+        lifetime_contributed: Contributed in earlier years
+        earned_income: Earned income
+        pension_adjustment: Pension adjustment
+    errors:
+      models:
+        contribution_room_figure:
+          attributes:
+            tax_year:
+              taken: already has figures for this kind of account
+            base:
+              blank_figures: Enter at least one figure

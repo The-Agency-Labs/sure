@@ -114,6 +114,31 @@ top of it.
   `db/migrate/20261207130000_add_counts_as_income_to_categories.rb`, tests.
 - **Date:** 2026-12-07
 
+## Contribution room for TFSA, RRSP and FHSA
+
+- **What:** A Contribution room page (`/contribution_room`) showing, per
+  person and year, the room on January 1, what went in and out, the room left
+  and next year's projected room. DCPP contributions are shown as the coming
+  pension adjustment. You enter CRA's figures once (room, plus FHSA earlier
+  contributions and, optionally, RRSP earned income and pension adjustment);
+  each year after is rolled forward from your accounts' transactions. A later
+  figure replaces the rolled-forward one. Each transaction can be marked as
+  not counted, counted, or (RRSP, first 60 days) counted for the year before.
+- **Why:** To see contributions towards each registered account type and the
+  room left, without working it out by hand.
+- **Rules:** TFSA withdrawals come back the next January; FHSA carries up to
+  $8,000 of unused room, $40,000 lifetime; RRSP adds 18% of earned income up
+  to the yearly limit, less the pension adjustment. Direct transfers between
+  your own accounts of one kind, dividends/interest and fees are not counted.
+  Yearly limits live in `config/contribution_limits.yml`; a missing year stops
+  the roll-forward until it is added.
+- **Files:** `app/models/contribution_room.rb`, `app/models/contribution_room_figure.rb`,
+  `app/controllers/contribution_room{s,_figures,_entries}_controller.rb`,
+  `app/views/contribution_rooms/`, `config/contribution_limits.yml`,
+  `config/routes.rb`, `app/views/layouts/application.html.erb`, locales,
+  `db/migrate/20261227120000_create_contribution_room_figures.rb`, tests.
+- **Date:** 2026-12-27
+
 ## Own image build; upstream release workflows removed
 
 - **What:** `.github/workflows/build.yml` builds the image for linux/amd64 on
